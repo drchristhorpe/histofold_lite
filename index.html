@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HISTOFold Lite</title>
+<style>
+  :root {
+    --bg: #fbfbfa; --panel: #fff; --ink: #1a1a19; --soft: #6b6b67;
+    --line: #e3e3df; --accent: #2b6cb0; --ok: #1f7a4d; --bad: #b03030;
+    --mhc: #3d6fa8; --b2m: #8a6d3b; --pep: #a03a6b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17181a; --panel: #1f2023; --ink: #e8e8e6; --soft: #9a9a96;
+      --line: #32343a; --accent: #7fb2e5; --ok: #5fc48f; --bad: #e8827c;
+      --mhc: #7fb2e5; --b2m: #d4b483; --pep: #e592bb;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17181a; --panel: #1f2023; --ink: #e8e8e6; --soft: #9a9a96;
+    --line: #32343a; --accent: #7fb2e5; --ok: #5fc48f; --bad: #e8827c;
+    --mhc: #7fb2e5; --b2m: #d4b483; --pep: #e592bb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.45rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--soft); margin: 0 0 28px; font-size: 0.93rem; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 20px; margin-bottom: 18px;
+  }
+  label { display: block; font-weight: 600; font-size: 0.86rem; margin-bottom: 6px; }
+  .hint { font-weight: 400; color: var(--soft); }
+  input[type=text] {
+    width: 100%; padding: 9px 11px; font: inherit; color: var(--ink);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 7px;
+  }
+  input[type=text].mono { font-family: var(--mono); letter-spacing: 0.06em; }
+  input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 620px) { .row { grid-template-columns: 1fr; } }
+  .field { position: relative; margin-bottom: 16px; }
+  ul.ac {
+    list-style: none; margin: 4px 0 0; padding: 4px; position: absolute;
+    z-index: 5; left: 0; right: 0; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 7px; max-height: 210px;
+    overflow: auto; box-shadow: 0 6px 20px rgba(0,0,0,.13);
+  }
+  ul.ac:empty { display: none; }
+  ul.ac li { padding: 6px 9px; border-radius: 5px; cursor: pointer; font-family: var(--mono); font-size: 0.88rem; }
+  ul.ac li[aria-disabled="true"] { color: var(--soft); cursor: not-allowed; }
+  ul.ac li:hover, ul.ac li[data-on="1"] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  ul.ac li .why { font-family: system-ui, sans-serif; font-size: 0.78rem; color: var(--soft); margin-left: 6px; }
+  button {
+    font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 7px;
+    border: 1px solid transparent; background: var(--accent); color: #fff; cursor: pointer;
+  }
+  button.ghost { background: transparent; border-color: var(--line); color: var(--ink); font-weight: 500; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .msg { margin: 14px 0 0; padding: 10px 12px; border-radius: 7px; font-size: 0.9rem; }
+  .msg.bad { background: color-mix(in srgb, var(--bad) 13%, transparent); color: var(--bad); }
+  .msg.ok { background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok); }
+  dl.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 14px; margin: 0 0 18px; }
+  dl.stats dt { font-size: 0.74rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
+  dl.stats dd { margin: 2px 0 0; font-size: 1.22rem; font-variant-numeric: tabular-nums; }
+  .seq { font-family: var(--mono); font-size: 0.8rem; line-height: 1.75; word-break: break-all; margin: 0; }
+  .seq .m { color: var(--mhc); } .seq .b { color: var(--b2m); } .seq .p { color: var(--pep); font-weight: 700; }
+  .key { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.8rem; color: var(--soft); margin: 0 0 10px; }
+  .key b { font-weight: 600; }
+  .key .m { color: var(--mhc); } .key .b { color: var(--b2m); } .key .p { color: var(--pep); }
+  details { margin-top: 16px; font-size: 0.9rem; }
+  summary { cursor: pointer; font-weight: 600; }
+  ol.steps { padding-left: 20px; } ol.steps li { margin: 8px 0; }
+  code { font-family: var(--mono); font-size: 0.85em; background: var(--bg); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); }
+  footer { color: var(--soft); font-size: 0.84rem; border-top: 1px solid var(--line); padding-top: 16px; }
+  footer a { color: var(--accent); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>HISTOFold Lite</h1>
+  <p class="sub">
+    Peptide:MHC class I alignments, tuned. Pick an allele and a 9mer; the
+    sequence is spliced into a curated pMHC alignment and never leaves this
+    machine.
+  </p>
+
+  <div class="panel">
+    <div class="row">
+      <div class="field">
+        <label for="allele">Allele <span class="hint">— HLA-A*02:01, or paste a sequence below</span></label>
+        <input id="allele" type="text" autocomplete="off" spellcheck="false"
+               placeholder="HLA-A*02:01" aria-describedby="allele-status">
+        <ul class="ac" id="ac" role="listbox" aria-label="Matching alleles"></ul>
+      </div>
+      <div class="field">
+        <label for="peptide">Peptide <span class="hint">— 9 residues</span></label>
+        <input id="peptide" class="mono" type="text" autocomplete="off" spellcheck="false"
+               maxlength="40" placeholder="FLPSDFFPS">
+      </div>
+    </div>
+
+    <details>
+      <summary>Or give the MHC &#945; chain yourself</summary>
+      <p class="hint" style="margin:8px 0">
+        274 residues, mature chain from the first residue. Overrides the allele box.
+        Use this for an allele IPD does not resolve, or a non-human class I.
+      </p>
+      <input id="mhc" class="mono" type="text" autocomplete="off" spellcheck="false"
+             placeholder="GSHSMRYF&hellip;">
+    </details>
+
+    <div class="actions" style="margin-top:18px">
+      <button id="build" type="button">Build alignment</button>
+      <span id="allele-status" class="hint" aria-live="polite"></span>
+    </div>
+    <p id="msg" class="msg" hidden role="status"></p>
+  </div>
+
+  <div class="panel" id="out" hidden>
+    <dl class="stats">
+      <div><dt>Rows</dt><dd id="s-rows">—</dd></div>
+      <div><dt>Columns</dt><dd id="s-cols">—</dd></div>
+      <div><dt>Chains</dt><dd id="s-chains">—</dd></div>
+      <div><dt>Size</dt><dd id="s-size">—</dd></div>
+    </dl>
+
+    <p class="key">
+      <span><b class="m">&#9632;</b> MHC &#945; <span id="k-mhc"></span></span>
+      <span><b class="b">&#9632;</b> &#946;2m <span id="k-b2m"></span></span>
+      <span><b class="p">&#9632;</b> peptide <span id="k-pep"></span></span>
+    </p>
+    <p class="seq" id="query"></p>
+
+    <div class="actions" style="margin-top:18px">
+      <button id="dl" type="button">Download .a3m</button>
+      <button id="cp" type="button" class="ghost">Copy chains for LocalFold</button>
+    </div>
+
+    <details open>
+      <summary>Folding it</summary>
+      <ol class="steps">
+        <li>Open <a href="https://localfold.org" target="_blank" rel="noopener">localfold.org</a>.</li>
+        <li><b>Copy chains</b> above, and paste into the sequence box. The three
+          colon-separated chains are what tell LocalFold where the chains divide —
+          the alignment's <code>#274,99,9</code> header does not survive its parser,
+          so without this you would fold one meaningless 382-residue protein.</li>
+        <li>Set the alignment to <b>upload</b>, and give it the downloaded
+          <code>.a3m</code>.</li>
+        <li>Fold with <b>AlphaFold 2 multimer</b>.</li>
+      </ol>
+    </details>
+  </div>
+
+  <footer>
+    <p>
+      Tuned alignments from
+      <a href="https://github.com/drchristhorpe/HISTOFold">HISTOFold</a> (Chris Thorpe).
+      Folding by <a href="https://github.com/sokrypton/localfold">LocalFold</a>
+      (Sergey Ovchinnikov), which runs AlphaFold 2 on WebGPU in the browser and
+      without which none of this would exist. Allele sequences from IPD-IMGT/HLA.
+      AlphaFold 2 parameters remain under DeepMind's CC BY 4.0 parameters licence.
+    </p>
+  </footer>
+</div>
+
+<script type="module">
+import { buildAlignment } from "./src/splice.js";
+import { createAlleleIndex } from "./src/alleles.js";
+
+const $ = (id) => document.getElementById(id);
+const msg = $("msg");
+let index = null, template = null, built = null, chosen = null;
+
+function say(text, kind) {
+  msg.textContent = text;
+  msg.className = `msg ${kind}`;
+  msg.hidden = false;
+}
+function clearSay() { msg.hidden = true; }
+
+// Both assets are static and immutable, so one fetch each for the session.
+const ready = (async () => {
+  const [a, t] = await Promise.all([
+    fetch("./data/alleles.json").then((r) => { if (!r.ok) throw new Error("alleles.json"); return r.json(); }),
+    fetch("./data/len9_v3b.a3m").then((r) => { if (!r.ok) throw new Error("len9_v3b.a3m"); return r.text(); }),
+  ]);
+  index = createAlleleIndex(a);
+  template = t;
+  $("allele-status").textContent = `${index.foldableCount.toLocaleString()} foldable alleles`;
+  document.body.dataset.ready = "1";
+})().catch((error) => {
+  say(`Could not load the data files (${error.message}). Serve this directory over HTTP rather than opening the file directly.`, "bad");
+});
+
+// --- allele autocomplete ---------------------------------------------------
+const ac = $("ac");
+function closeAc() { ac.replaceChildren(); }
+
+$("allele").addEventListener("input", (event) => {
+  chosen = null;
+  if (index === null) return;
+  const hits = index.search(event.target.value, 8);
+  ac.replaceChildren(...hits.map((hit) => {
+    const li = document.createElement("li");
+    li.textContent = hit.name;
+    li.setAttribute("role", "option");
+    if (!hit.foldable) {
+      li.setAttribute("aria-disabled", "true");
+      const why = document.createElement("span");
+      why.className = "why";
+      why.textContent = "not resolved by IPD";
+      li.append(why);
+    } else {
+      li.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        $("allele").value = hit.name;
+        chosen = hit.slug;
+        closeAc();
+      });
+    }
+    return li;
+  }));
+});
+$("allele").addEventListener("blur", () => setTimeout(closeAc, 120));
+
+// --- build -----------------------------------------------------------------
+function colourise(mhc, b2m, peptide) {
+  const node = $("query");
+  node.replaceChildren(...[["m", mhc], ["b", b2m], ["p", peptide]].map(([cls, text]) => {
+    const span = document.createElement("span");
+    span.className = cls;
+    span.textContent = text;
+    return span;
+  }));
+}
+
+async function build() {
+  await ready;
+  if (index === null) return;
+  closeAc();   // it would otherwise hang over the result while the fold is read
+  clearSay();
+  $("out").hidden = true;
+  built = null;
+
+  const typedMhc = $("mhc").value.trim();
+  const peptide = $("peptide").value.trim();
+
+  try {
+    let mhc, label;
+    if (typedMhc !== "") {
+      mhc = typedMhc;
+      label = "a sequence you supplied";
+    } else {
+      const found = index.lookup(chosen ?? $("allele").value);
+      mhc = found.sequence;
+      label = found.name;
+    }
+    built = buildAlignment({ template, mhc, b2m: index.b2m, peptide });
+
+    const [m, b, p] = built.chains;
+    $("s-rows").textContent = built.rows.toLocaleString();
+    $("s-cols").textContent = built.query.length.toLocaleString();
+    $("s-chains").textContent = built.chains.join(" / ");
+    $("s-size").textContent = `${Math.round(built.a3m.length / 1024).toLocaleString()} KB`;
+    $("k-mhc").textContent = `${m}`;
+    $("k-b2m").textContent = `${b}`;
+    $("k-pep").textContent = `${p}`;
+    colourise(built.query.slice(0, m), built.query.slice(m, m + b), built.query.slice(m + b));
+    built.name = `${(chosen ?? "mhc").replace(/[^a-z0-9_]/gi, "")}__${built.query.slice(m + b).toLowerCase()}`;
+    $("out").hidden = false;
+    say(`Built for ${label}: ${built.rows.toLocaleString()} rows ready to fold.`, "ok");
+  } catch (error) {
+    say(error.message, "bad");
+  }
+}
+
+$("build").addEventListener("click", build);
+for (const id of ["peptide", "mhc"]) {
+  $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") build(); });
+}
+$("allele").addEventListener("keydown", (e) => { if (e.key === "Enter") { closeAc(); build(); } });
+
+$("dl").addEventListener("click", () => {
+  if (built === null) return;
+  const url = URL.createObjectURL(new Blob([built.a3m], { type: "text/plain" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${built.name}.a3m`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+$("cp").addEventListener("click", async () => {
+  if (built === null) return;
+  try {
+    await navigator.clipboard.writeText(built.chainsJoined);
+    say("Chains copied — paste into LocalFold's sequence box.", "ok");
+  } catch {
+    say("Clipboard refused. The chains are the coloured sequence above, with a colon between the blocks.", "bad");
+  }
+});
+</script>
+</body>
+</html>

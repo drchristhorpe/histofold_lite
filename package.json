@@ -1,0 +1,19 @@
+{
+  "name": "histofold-lite",
+  "version": "0.1.0",
+  "description": "In-browser peptide:MHC class I alignments - HISTOFold's tuned MSAs, folded by LocalFold's WebGPU AlphaFold 2",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/splice.test.js",
+    "test:page": "node --test test/page.test.mjs",
+    "test:all": "node --test test/*.test.js test/*.test.mjs",
+    "build:alleles": "python3 tools/build-allele-index.py",
+    "check:histofold": "python3 tools/check-against-histofold.py",
+    "serve": "python3 -m http.server 4174"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1"
+  }
+}
