@@ -177,3 +177,91 @@ describe("the page", () => {
     assert.match(await page.textContent("#msg"), /23 residues.*block is 274/s);
   });
 });
+
+describe("the fold wiring", () => {
+  test("the bundled py2Dmol viewer loads from the submodule path", async () => {
+    await load();
+    // A wrong vendor path costs the picture silently, and the fold would still
+    // look like it worked. Assert the global the viewer is reached through.
+    const api = await page.evaluate(() => typeof window.py2Dmol);
+    assert.equal(api, "object", "vendor/localfold/web/vendor/py2Dmol.full.min.js should define py2Dmol");
+    const shows = await page.evaluate(() => typeof window.py2Dmol?.show);
+    assert.equal(shows, "function");
+  });
+
+  test("Fold is offered only once an alignment exists", async () => {
+    await load();
+    assert.ok(await page.isHidden("#fold"), "no Fold button before a splice");
+    await page.fill("#allele", "HLA-A*02:01");
+    await page.fill("#peptide", "FLPSDFFPS");
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+    assert.ok(await page.isVisible("#fold"));
+    assert.ok(await page.isEnabled("#fold"));
+    assert.ok(await page.isHidden("#result"), "no result before folding");
+  });
+
+  test("pressing Fold starts, shows progress, and Stop recovers the page", async () => {
+    // This is the boundary: everything up to the GPU call is checked here, and
+    // the fold itself needs a GPU no test runner has. Headless Chromium has no
+    // WebGPU adapter, so the run gets as far as loading LocalFold and then
+    // either falls back or fails - either way the page must stay usable.
+    await load();
+    await page.fill("#allele", "HLA-A*02:01");
+    await page.fill("#peptide", "FLPSDFFPS");
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+
+    await page.click("#fold");
+    await page.waitForSelector("#stop:not([hidden])", { timeout: 15_000 });
+    assert.ok(await page.isDisabled("#fold"), "Fold is disabled while one runs");
+    await page.waitForSelector("#fold-msg:not([hidden])", { timeout: 15_000 });
+    assert.match(await page.textContent("#fold-msg"), /LocalFold|GPU|WebGL2|weights/i);
+
+    await page.click("#stop");
+    // Either the abort lands or the run fails on its own; both must re-enable
+    // the button and hide Stop, or the page is dead after one press.
+    // `state: "hidden"` - waitForSelector defaults to waiting for VISIBLE, and
+    // a hidden element never becomes that, so the default would always time out.
+    await page.waitForSelector("#stop", { state: "hidden", timeout: 30_000 });
+    assert.ok(await page.isEnabled("#fold"), "Fold is usable again afterwards");
+    assert.ok(await page.isHidden("#bar"), "the progress bar is put away");
+  });
+
+  test("building again clears the previous fold's result", async () => {
+    await load();
+    await page.fill("#allele", "HLA-A*02:01");
+    await page.fill("#peptide", "FLPSDFFPS");
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+    // Force a result on screen the way a finished fold would, then re-splice.
+    await page.evaluate(() => { document.getElementById("result").hidden = false; });
+    await page.fill("#peptide", "RRKWRRWHL");
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+    assert.ok(await page.isHidden("#result"),
+      "a result from the previous alignment must not sit under the new one");
+  });
+});
+
+describe("when the weights cannot be fetched", () => {
+  // This runner has no WebGPU adapter and no route to huggingface.co, which is
+  // exactly the shape of a reader who is offline. LocalFold's own message for
+  // it names a tensor ("failed to load tensor stack_haiku_0001: Failed to
+  // fetch"), which reads like a corrupt download rather than a missing network.
+  test("the page says what actually went wrong, and in what size", async () => {
+    await load();
+    await page.fill("#allele", "HLA-A*02:01");
+    await page.fill("#peptide", "FLPSDFFPS");
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+    await page.click("#fold");
+    await page.waitForSelector("#fold-msg.bad", { timeout: 120_000 });
+
+    const message = await page.textContent("#fold-msg");
+    assert.match(message, /Could not download the AlphaFold 2 weights/);
+    assert.match(message, /73 MB/);
+    assert.match(message, /huggingface\.co/);
+    assert.ok(await page.isEnabled("#fold"), "and the page is usable afterwards");
+  });
+});

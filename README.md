@@ -39,16 +39,28 @@ file ships.
 ## Running it
 
 ```bash
-git clone <this repo> && cd histofold_lite
+git clone --recurse-submodules <this repo> && cd histofold_lite
 npm run serve           # then open http://127.0.0.1:4174/
 ```
+
+The `--recurse-submodules` is load-bearing: LocalFold is vendored at
+`vendor/localfold` and the fold imports it from there. On a checkout that
+already exists, `git submodule update --init` does the same.
 
 There is no build step. The page fetches two static files — a 109 KB gzipped
 allele index and an 85 KB gzipped alignment — and does the rest in the browser.
 
-Folding currently hands off to [localfold.org](https://localfold.org): the page
-gives you the `.a3m` and the colon-separated chains to paste in. Driving the
-fold in-page is the next step — see **Status** below.
+**Folding happens in the page.** Press Fold and AlphaFold 2 multimer runs on
+your own GPU through LocalFold. Two things to know:
+
+- **The first fold downloads ~73 MB of weights** from huggingface.co. The
+  browser caches them, so it is a one-off, but on a weak connection it is the
+  slow part. If it fails the page says so in those terms.
+- **WebGPU is the fast path**, and the page falls back to LocalFold's WebGL2
+  driver where there is none. Chrome or Edge 113+, or Safari 18+.
+
+You can still fold elsewhere: **Download .a3m** and **Copy chains** are what
+[localfold.org](https://localfold.org) needs, and the page says how.
 
 ## How the splice works
 
@@ -109,8 +121,8 @@ OK - the two implementations agree wherever HISTOFold is well-defined
 ## Tests
 
 ```bash
-npm test                 # 24 unit tests
-npm run test:page        # 8 browser tests (needs: npx playwright install chromium)
+npm test                 # 34 unit tests
+npm run test:page        # 13 browser tests (needs: npx playwright install chromium)
 npm run test:all
 ```
 
@@ -137,16 +149,26 @@ npm run build:alleles -- ../HISTOFold
 
 ## Status
 
-**Done and tested.** The splice, the allele index and lookup, the page, and
-parity with both HISTOFold and LocalFold's parser. 32 tests pass.
+**Done and tested.** The splice, the allele index and lookup, the page,
+in-page folding, and parity with both HISTOFold and LocalFold's parser. 47
+tests pass.
+
+**Folding is wired but its arithmetic is unverified here.** `src/fold.js` is
+split so that this is explicit: `multimerFoldOptions` is pure and covered by
+tests, and `foldAlignment` is the thin part that imports LocalFold and calls
+the GPU. The browser tests drive the page up to the GPU call — the viewer
+loads, the driver is chosen, LocalFold's weight loader is reached — and stop
+there, because no test runner here has a GPU. **Run a real fold on a machine
+with one before trusting a number.**
+
+> 🔴 The multimer regime is four fields — `outerProductMeanFirst`,
+> `positionScale`, `chainAware` and `chainSequences`. LocalFold's driver accepts
+> an options object without them and folds the complex through the *monomer's*
+> regime, returning a plausible structure. `multimerFoldOptions` sets them and
+> the tests assert all four.
 
 **Not done.**
 
-- **In-page folding.** The page hands off to localfold.org rather than driving
-  AlphaFold 2 itself. LocalFold's library API is the kernels, and its own docs
-  call it unstable "until a single sequence-in-structure-out entry point
-  exists", so the integration wants either vendoring LocalFold's site or
-  waiting for that entry point.
 - **Numerical parity with the published predictions.** Untested, and it is the
   thing to test next. Two known differences from the HISTOFold pipeline:
   LocalFold ships `model_1_multimer_v3` quantised to **int5** where ColabFold

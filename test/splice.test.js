@@ -173,11 +173,15 @@ describe("allele index", () => {
 //
 // Set LOCALFOLD_DIR to a localfold checkout to run it.
 // ---------------------------------------------------------------------------
-const LOCALFOLD = process.env.LOCALFOLD_DIR;
-const haveLocalFold = LOCALFOLD !== undefined
-  && existsSync(join(LOCALFOLD, "shared", "input", "a3m.js"));
+// LocalFold is vendored at vendor/localfold, so this normally just runs;
+// LOCALFOLD_DIR points it at a different checkout. It skips only where the
+// submodule was not initialised (`git submodule update --init`).
+const LOCALFOLD = process.env.LOCALFOLD_DIR ?? join(ROOT, "vendor", "localfold");
+const haveLocalFold = existsSync(join(LOCALFOLD, "shared", "input", "a3m.js"));
 
-describe("parity with LocalFold's parser", { skip: haveLocalFold ? false : "set LOCALFOLD_DIR" }, () => {
+describe("parity with LocalFold's parser", {
+  skip: haveLocalFold ? false : "vendor/localfold is not checked out",
+}, () => {
   test("LocalFold parses the spliced alignment and agrees on the query", async () => {
     const { parseA3m, foundOnlyTheQuery, distinctSequenceCount } = await import(
       join(LOCALFOLD, "shared", "input", "a3m.js")

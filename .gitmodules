@@ -1,0 +1,3 @@
+[submodule "vendor/localfold"]
+	path = vendor/localfold
+	url = https://github.com/sokrypton/localfold

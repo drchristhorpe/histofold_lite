@@ -4,9 +4,11 @@
   "description": "In-browser peptide:MHC class I alignments - HISTOFold's tuned MSAs, folded by LocalFold's WebGPU AlphaFold 2",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "test": "node --test test/splice.test.js",
+    "test": "node --test test/splice.test.js test/fold.test.js",
     "test:page": "node --test test/page.test.mjs",
     "test:all": "node --test test/*.test.js test/*.test.mjs",
     "build:alleles": "python3 tools/build-allele-index.py",

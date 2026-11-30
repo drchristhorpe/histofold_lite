@@ -79,6 +79,13 @@
   summary { cursor: pointer; font-weight: 600; }
   ol.steps { padding-left: 20px; } ol.steps li { margin: 8px 0; }
   code { font-family: var(--mono); font-size: 0.85em; background: var(--bg); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 14px; }
+  .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s linear; }
+  .viewer { height: 420px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 16px; background: var(--bg); }
+  .viewer:empty::after {
+    content: "The structure appears here"; display: grid; place-items: center;
+    height: 100%; color: var(--soft); font-size: 0.86rem;
+  }
   footer { color: var(--soft); font-size: 0.84rem; border-top: 1px solid var(--line); padding-top: 16px; }
   footer a { color: var(--accent); }
   [hidden] { display: none !important; }
@@ -141,12 +148,16 @@
     <p class="seq" id="query"></p>
 
     <div class="actions" style="margin-top:18px">
-      <button id="dl" type="button">Download .a3m</button>
-      <button id="cp" type="button" class="ghost">Copy chains for LocalFold</button>
+      <button id="fold" type="button">Fold</button>
+      <button id="stop" type="button" class="ghost" hidden>Stop</button>
+      <button id="dl" type="button" class="ghost">Download .a3m</button>
+      <button id="cp" type="button" class="ghost">Copy chains</button>
     </div>
+    <p id="fold-msg" class="msg" hidden role="status"></p>
+    <div id="bar" class="bar" hidden><span id="bar-fill"></span></div>
 
-    <details open>
-      <summary>Folding it</summary>
+    <details>
+      <summary>Folding it somewhere else</summary>
       <ol class="steps">
         <li>Open <a href="https://localfold.org" target="_blank" rel="noopener">localfold.org</a>.</li>
         <li><b>Copy chains</b> above, and paste into the sequence box. The three
@@ -158,6 +169,24 @@
         <li>Fold with <b>AlphaFold 2 multimer</b>.</li>
       </ol>
     </details>
+  </div>
+
+  <div class="panel" id="result" hidden>
+    <dl class="stats">
+      <div><dt>pLDDT</dt><dd id="r-plddt">—</dd></div>
+      <div><dt>pTM</dt><dd id="r-ptm">—</dd></div>
+      <div><dt>ipTM</dt><dd id="r-iptm">—</dd></div>
+      <div><dt>Recycles</dt><dd id="r-recycles">—</dd></div>
+    </dl>
+    <div id="viewer" class="viewer"></div>
+    <div class="actions">
+      <button id="dl-pdb" type="button">Download .pdb</button>
+      <button id="dl-json" type="button" class="ghost">Download scores</button>
+    </div>
+    <p class="hint" style="margin-top:14px">
+      AlphaFold 2 multimer, 3 recycles, seed 42, no Amber relaxation. Weights
+      are DeepMind's, fetched once by LocalFold and cached by the browser.
+    </p>
   </div>
 
   <footer>
@@ -172,9 +201,13 @@
   </footer>
 </div>
 
+<!-- py2Dmol, vendored inside LocalFold. Not a module, and the page works
+     without it: a failed load costs the picture, not the fold or the files. -->
+<script src="./vendor/localfold/web/vendor/py2Dmol.full.min.js"></script>
 <script type="module">
 import { buildAlignment } from "./src/splice.js";
 import { createAlleleIndex } from "./src/alleles.js";
+import { foldAlignment } from "./src/fold.js";
 
 const $ = (id) => document.getElementById(id);
 const msg = $("msg");
@@ -250,6 +283,11 @@ async function build() {
   clearSay();
   $("out").hidden = true;
   built = null;
+  // A result belongs to the alignment that produced it: a new splice must not
+  // leave the previous fold's numbers and structure on screen under it.
+  $("result").hidden = true;
+  foldMsg.hidden = true;
+  folded = null;
 
   const typedMhc = $("mhc").value.trim();
   const peptide = $("peptide").value.trim();
@@ -307,6 +345,110 @@ $("cp").addEventListener("click", async () => {
   } catch {
     say("Clipboard refused. The chains are the coloured sequence above, with a colon between the blocks.", "bad");
   }
+});
+
+// --- folding ---------------------------------------------------------------
+const foldMsg = $("fold-msg");
+let folded = null, running = null;
+
+function foldSay(text, kind) {
+  foldMsg.textContent = text;
+  foldMsg.className = `msg ${kind}`;
+  foldMsg.hidden = false;
+}
+function bar(fraction) {
+  $("bar").hidden = fraction === null;
+  if (fraction !== null) $("bar-fill").style.width = `${Math.round(fraction * 100)}%`;
+}
+const show1 = (value) => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "—");
+const show3 = (value) => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(3) : "—");
+
+function draw(pdb) {
+  // py2Dmol or nothing: the files are the deliverable and the picture is a
+  // convenience, so a viewer that did not load must not fail the fold.
+  const api = window.py2Dmol;
+  const container = $("viewer");
+  if (api === undefined || typeof api.show !== "function") return false;
+  try {
+    container.replaceChildren();
+    api.show(container, pdb, {
+      width: container.clientWidth || 640,
+      height: 420,
+      box: false,
+      style: "richardson",
+      rendering: { sheet_flat: 0 },
+      play: true,
+    });
+    return true;
+  } catch {
+    container.replaceChildren();
+    return false;
+  }
+}
+
+async function fold() {
+  if (built === null || running !== null) return;
+  const controller = new AbortController();
+  running = controller;
+  folded = null;
+  $("result").hidden = true;
+  $("fold").disabled = true;
+  $("stop").hidden = false;
+  bar(0);
+
+  try {
+    folded = await foldAlignment({
+      a3m: built.a3m,
+      chainSequences: built.chainsJoined.split(":"),
+      signal: controller.signal,
+      onStage: (line) => foldSay(`${line}…`, "ok"),
+      onProgress: ({ completed, total }) => {
+        if (Number.isFinite(completed) && Number.isFinite(total) && total > 0) bar(completed / total);
+      },
+      onRecycle: (pass, index) => {
+        foldSay(`Recycle ${index + 1} — pLDDT ${show1(pass?.confidence?.meanPlddt)}`, "ok");
+      },
+    });
+
+    const { confidence } = folded;
+    $("r-plddt").textContent = show1(confidence.meanPlddt);
+    $("r-ptm").textContent = show3(confidence.ptm);
+    $("r-iptm").textContent = show3(confidence.iptm);
+    $("r-recycles").textContent = String(folded.recycles.length);
+    $("result").hidden = false;
+    const drawn = draw(folded.pdb);
+    foldSay(
+      `Folded — pLDDT ${show1(confidence.meanPlddt)}, ipTM ${show3(confidence.iptm)}.`
+      + (drawn ? "" : " The viewer did not load; the .pdb below is complete."),
+      "ok",
+    );
+  } catch (error) {
+    if (controller.signal.aborted) foldSay("Stopped.", "bad");
+    else foldSay(error?.message ?? String(error), "bad");
+  } finally {
+    bar(null);
+    $("fold").disabled = false;
+    $("stop").hidden = true;
+    running = null;
+  }
+}
+
+function save(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+$("fold").addEventListener("click", fold);
+$("stop").addEventListener("click", () => running?.abort());
+$("dl-pdb").addEventListener("click", () => {
+  if (folded !== null) save(`${built.name}.pdb`, folded.finalPdb, "chemical/x-pdb");
+});
+$("dl-json").addEventListener("click", () => {
+  if (folded !== null) save(`${built.name}_scores.json`, JSON.stringify(folded.confidenceJson, null, 2), "application/json");
 });
 </script>
 </body>
