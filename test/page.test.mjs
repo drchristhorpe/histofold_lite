@@ -51,16 +51,25 @@ after(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
+// The page announces nothing on a successful build - the panel of numbers and
+// the sequence are the announcement - so the proof that the right allele was
+// used is the MHC block itself, residue for residue.
+let alleleIndex = null;
+async function sequenceOf(name) {
+  if (alleleIndex === null) {
+    const { createAlleleIndex } = await import("../src/alleles.js");
+    alleleIndex = createAlleleIndex(JSON.parse(await readFile(join(ROOT, "data/alleles.json"), "utf8")));
+  }
+  return alleleIndex.lookup(name).sequence;
+}
+
+async function blocksOn(page) {
+  return page.$$eval("#query span", (spans) => spans.map((s) => s.textContent));
+}
+
 async function load() {
   await page.goto(origin, { waitUntil: "load" });
   await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 });
-}
-
-// The manual MHC box lives inside a collapsed <details>, which is deliberate -
-// it is the uncommon path - so a filler has to open the disclosure first.
-async function openMhcBox() {
-  await page.click("summary:has-text('Or give the MHC')");
-  await page.waitForSelector("#mhc", { state: "visible" });
 }
 
 describe("the page", () => {
@@ -79,14 +88,19 @@ describe("the page", () => {
 
     assert.equal(await page.textContent("#s-rows"), "2,268");
     assert.equal(await page.textContent("#s-cols"), "382");
-    assert.equal(await page.textContent("#s-chains"), "274 / 99 / 9");
-    assert.match(await page.textContent("#msg"), /HLA-A\*02:01/);
+    // Each block width sits under a bar in its chain's colour, so they are read
+    // one by one rather than as a single "274 / 99 / 9" string.
+    assert.equal(await page.textContent("#s-mhc"), "274");
+    assert.equal(await page.textContent("#s-b2m"), "99");
+    assert.equal(await page.textContent("#s-pep"), "9");
 
     // The query on the page must be the three blocks, and the peptide must be
     // the one that was typed - the span boundaries are what a user reads to
     // check they folded what they meant to.
-    const blocks = await page.$$eval("#query span", (spans) => spans.map((s) => s.textContent));
+    const blocks = await blocksOn(page);
     assert.equal(blocks.length, 3);
+    assert.equal(blocks[0], await sequenceOf("HLA-A*02:01"), "the MHC block is the allele asked for");
+    assert.equal(blocks[2], "FLPSDFFPS");
     assert.deepEqual(blocks.map((b) => b.length), [274, 99, 9]);
     assert.equal(blocks[2], "FLPSDFFPS");
     assert.ok(blocks[0].startsWith("GSHSMRY"), "the MHC block should open the mature alpha chain");
@@ -128,6 +142,95 @@ describe("the page", () => {
     assert.ok(await page.isHidden("#out"));
   });
 
+  test("builds from the locus dropdown and a bare allele number", async () => {
+    await load();
+    await page.selectOption("#locus", "B");
+    await page.fill("#allele", "27:05");
+    await page.fill("#peptide", "RRKWRRWHL");
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+    const blocks = await blocksOn(page);
+    assert.equal(blocks[0], await sequenceOf("HLA-B*27:05"), "the dropdown chose the locus");
+    assert.equal(blocks[2], "RRKWRRWHL");
+  });
+
+  test("Setup greys out once it has built, and Edit brings it back", async () => {
+    await load();
+    await page.fill("#allele", "02:01");
+    await page.fill("#peptide", "GILGFVFTL");
+    assert.ok(await page.isHidden("#edit"), "no way back before there is anything to go back from");
+
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+    assert.ok(await page.isDisabled("#build"), "Setup is spent once it has produced an alignment");
+    assert.ok(await page.isVisible("#edit"));
+
+    await page.click("#edit");
+    assert.ok(await page.isHidden("#out"), "the alignment goes");
+    assert.ok(await page.isHidden("#edit"));
+    assert.ok(await page.isEnabled("#build"));
+    assert.equal(await page.inputValue("#peptide"), "GILGFVFTL", "but the typed inputs stay - it is an edit");
+  });
+
+  test("editing an input brings Setup back without pressing Edit", async () => {
+    await load();
+    await page.fill("#allele", "02:01");
+    await page.fill("#peptide", "GILGFVFTL");
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+
+    // Otherwise a reader who changes the peptide is greyed out of their own
+    // edit, with a stale alignment on screen and no way to rebuild it.
+    await page.fill("#peptide", "FLPSDFFPS");
+    assert.ok(await page.isEnabled("#build"));
+  });
+
+  test("changing the locus clears the allele number", async () => {
+    await load();
+    await page.selectOption("#locus", "A");
+    await page.fill("#allele", "02:01");
+    await page.selectOption("#locus", "B");
+    assert.equal(await page.inputValue("#allele"), "", "the number belongs to the old locus");
+    assert.equal(await page.locator("#ac li").count(), 0, "and its suggestions go with it");
+  });
+
+  test("a full allele name in the number box moves the locus to match", async () => {
+    await load();
+    await page.selectOption("#locus", "A");
+    await page.fill("#allele", "HLA-B*27:05");
+    await page.fill("#peptide", "RRKWRRWHL");
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+    assert.equal(await page.inputValue("#locus"), "B", "the dropdown should follow the typed name");
+    const blocks = await blocksOn(page);
+    assert.equal(blocks[0], await sequenceOf("HLA-B*27:05"), "and the typed name is what was built");
+  });
+
+  test("offers the chains in a field when the clipboard is refused", async () => {
+    await load();
+    // Served from 127.0.0.1 the real clipboard works, so the insecure-origin
+    // case - http:// to 0.0.0.0 or a LAN address, where navigator.clipboard is
+    // absent - has to be staged. Both routes are taken away.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+      document.execCommand = () => false;
+    });
+    await page.reload({ waitUntil: "load" });
+    await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 });
+
+    await page.fill("#allele", "02:01");
+    await page.fill("#peptide", "GILGFVFTL");
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+    await page.click("#cp");
+
+    await page.waitForSelector("#chains-fallback:not([hidden])");
+    const chains = await page.inputValue("#chains-out");
+    assert.equal(chains.split(":").length, 3, "all three chains, colon-separated");
+    assert.ok(chains.endsWith(":GILGFVFTL"), "the peptide is the last block");
+    assert.match(await page.textContent("#msg"), /insecure origin/);
+  });
+
   test("refuses an allele IPD does not resolve, and explains why", async () => {
     await load();
     await page.fill("#allele", "HLA-A*01:103");
@@ -148,33 +251,6 @@ describe("the page", () => {
     assert.ok(rows.some((row) => row.disabled), "an unresolved allele should appear, greyed");
     assert.ok(rows.every((row, at) => at === 0 || !(rows[at - 1].disabled && !row.disabled)),
       "foldable alleles must sort ahead of unresolved ones");
-  });
-
-  test("a pasted MHC chain overrides the allele box", async () => {
-    await load();
-    const { createAlleleIndex } = await import("../src/alleles.js");
-    const index = createAlleleIndex(JSON.parse(await readFile(join(ROOT, "data/alleles.json"), "utf8")));
-    const b2705 = index.lookup("HLA-B*27:05").sequence;
-
-    await page.fill("#allele", "HLA-A*02:01");
-    await openMhcBox();
-    await page.fill("#mhc", b2705);
-    await page.fill("#peptide", "RRKWRRWHL");
-    await page.click("#build");
-    await page.waitForSelector("#out:not([hidden])");
-    const blocks = await page.$$eval("#query span", (spans) => spans.map((s) => s.textContent));
-    assert.equal(blocks[0], b2705, "the pasted chain should win");
-    assert.match(await page.textContent("#msg"), /a sequence you supplied/);
-  });
-
-  test("refuses a pasted chain of the wrong length", async () => {
-    await load();
-    await openMhcBox();
-    await page.fill("#mhc", "GSHSMRYFDTAMSRPGRGEPRFI");
-    await page.fill("#peptide", "FLPSDFFPS");
-    await page.click("#build");
-    await page.waitForSelector("#msg.bad");
-    assert.match(await page.textContent("#msg"), /23 residues.*block is 274/s);
   });
 });
 

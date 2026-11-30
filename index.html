@@ -4,154 +4,329 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HISTOFold Lite</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
+  /* Matches histo.fyi: Poppins on white, navy ink (#0a0039), a fixed light
+     header with a soft shadow, and navy rgba tints for lines and fills. */
   :root {
-    --bg: #fbfbfa; --panel: #fff; --ink: #1a1a19; --soft: #6b6b67;
-    --line: #e3e3df; --accent: #2b6cb0; --ok: #1f7a4d; --bad: #b03030;
-    --mhc: #3d6fa8; --b2m: #8a6d3b; --pep: #a03a6b;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --bg: #ffffff; --panel: #ffffff; --header: #fafafa;
+    --ink: #0a0039; --soft: #857f9c;
+    --line: rgba(10, 0, 57, 0.1); --field: rgba(10, 0, 57, 0.25);
+    --tint: rgba(10, 0, 57, 0.05); --tint-2: rgba(10, 0, 57, 0.1);
+    --accent: #0a0039; --accent-hover: rgba(10, 0, 57, 0.85); --on-accent: #ffffff;
+    --ok: #003906; --ok-bg: #abedab; --bad: #990059; --bad-bg: #fbd0e9;
+    /* Chain colours from histo.fyi's Mol* viewer (ColorBrewer Dark2): MHC a
+       #1b9e77, b2m #d95f02, peptide #7570b3. The sequence sits on white, where
+       the house greens and oranges fall below 4.5:1, so the text uses the same
+       hues darkened to clear it; the key swatches keep the house hex exactly. */
+    --mhc: #178464; --b2m: #c15402; --pep: #6b66a9;
+    --mhc-mark: #1b9e77; --b2m-mark: #d95f02; --pep-mark: #7570b3;
+    --seq-bg: #ffffff;
+    --shadow: 0 2px 2px rgba(10, 1, 57, 0.08);
+    --sans: "Poppins", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: "Courier Prime", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #17181a; --panel: #1f2023; --ink: #e8e8e6; --soft: #9a9a96;
-      --line: #32343a; --accent: #7fb2e5; --ok: #5fc48f; --bad: #e8827c;
-      --mhc: #7fb2e5; --b2m: #d4b483; --pep: #e592bb;
+      --bg: #0c0926; --panel: #130f33; --header: #110d2e;
+      --ink: #ecebf5; --soft: #a39fbd;
+      --line: rgba(236, 235, 245, 0.12); --field: rgba(236, 235, 245, 0.28);
+      --tint: rgba(236, 235, 245, 0.06); --tint-2: rgba(236, 235, 245, 0.12);
+      --accent: #dcd8f5; --accent-hover: #ffffff; --on-accent: #0a0039;
+      --ok: #abedab; --ok-bg: rgba(171, 237, 171, 0.14); --bad: #fbb3dc; --bad-bg: rgba(251, 208, 233, 0.14);
+      --mhc: #21c494; --b2m: #f36a02; --pep: #9f9bce;
+      --mhc-mark: #21c494; --b2m-mark: #f36a02; --pep-mark: #9f9bce;
+      --seq-bg: #0d0a24;
+      --shadow: 0 2px 2px rgba(0, 0, 0, 0.35);
     }
   }
   :root[data-theme="dark"] {
-    --bg: #17181a; --panel: #1f2023; --ink: #e8e8e6; --soft: #9a9a96;
-    --line: #32343a; --accent: #7fb2e5; --ok: #5fc48f; --bad: #e8827c;
-    --mhc: #7fb2e5; --b2m: #d4b483; --pep: #e592bb;
+    --bg: #0c0926; --panel: #130f33; --header: #110d2e;
+    --ink: #ecebf5; --soft: #a39fbd;
+    --line: rgba(236, 235, 245, 0.12); --field: rgba(236, 235, 245, 0.28);
+    --tint: rgba(236, 235, 245, 0.06); --tint-2: rgba(236, 235, 245, 0.12);
+    --accent: #dcd8f5; --accent-hover: #ffffff; --on-accent: #0a0039;
+    --ok: #abedab; --ok-bg: rgba(171, 237, 171, 0.14); --bad: #fbb3dc; --bad-bg: rgba(251, 208, 233, 0.14);
+    --mhc: #21c494; --b2m: #f36a02; --pep: #9f9bce;
+    --mhc-mark: #21c494; --b2m-mark: #f36a02; --pep-mark: #9f9bce;
+    --seq-bg: #0d0a24;
+    --shadow: 0 2px 2px rgba(0, 0, 0, 0.35);
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
-    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-family: var(--sans); font-size: 16px; line-height: 22px;
+    overflow-y: scroll; overflow-x: hidden;
   }
-  .wrap { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; }
-  h1 { font-size: 1.45rem; margin: 0 0 4px; letter-spacing: -0.01em; }
-  .sub { color: var(--soft); margin: 0 0 28px; font-size: 0.93rem; }
+  @media (min-width: 600px) { body { font-size: 17px; line-height: 26px; } }
+  a { color: var(--ink); text-decoration: underline; }
+  a:hover { text-decoration-thickness: 2px; }
+  b, strong { font-weight: 600; }
+
+  /* ---- layout: one column width shared by header, page and footer ---- */
+  .container { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+  @media (min-width: 960px) { .container { padding: 0 22.5px; } }
+
+  /* ---- header ---- */
+  .site-header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 99; height: 60px;
+    background: var(--header); box-shadow: var(--shadow);
+  }
+  .site-header .container { height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .brand { display: inline-flex; text-decoration: none; color: var(--ink); }
+  .brand:hover { text-decoration: none; }
+  /* The histo.fyi logo, shared across the family; fills follow --ink for dark mode. */
+  .brand .logo { height: 40px; width: auto; display: block; }
+  .brand .logo path { fill: var(--ink); }
+  .brand .logo line { stroke: var(--ink); }
+  @media (max-width: 420px) { .brand .logo { height: 34px; } }
+  .primary-navigation ul { display: flex; gap: 22.5px; list-style: none; margin: 0; padding: 0; }
+  .primary-navigation a { font-size: 15px; line-height: 22px; text-decoration: none; padding-bottom: 1px; border-bottom: 1px solid transparent; }
+  .primary-navigation a.is-active, .primary-navigation a:hover { border-bottom-color: var(--ink); }
+  @media (max-width: 599px) { .primary-navigation li:not(:first-child) { display: none; } }
+
+  /* ---- page ---- */
+  /* The header is fixed, so the page starts below it. This has to out-specify
+     .container, whose own padding would otherwise win and slide the first
+     thing on the page - the phase banner - up behind the header. */
+  main.container { padding-top: 60px; min-height: 600px; }
+  .phase-banner {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 14px 0; margin-bottom: 28px; border-bottom: 1px solid var(--line);
+    font-size: 14px; line-height: 22px;
+  }
+  .phase-label {
+    font-size: 12px; letter-spacing: 2px; text-transform: uppercase; line-height: 24px;
+    height: 24px; border-radius: 12px; padding: 0 14px; color: var(--bad); background: var(--bad-bg);
+  }
+  h1 {
+    font-size: 36px; line-height: 40px; font-weight: 400; letter-spacing: -0.0125em;
+    margin: 0 0 12px; font-feature-settings: "salt" on;
+  }
+  @media (min-width: 960px) { h1 { font-size: 48px; line-height: 52px; } }
+  .sub { color: var(--ink); margin: 0 0 32px; max-width: 740px; font-weight: 300; }
+  @media (min-width: 600px) { .sub { font-size: 19px; line-height: 28px; } }
   .panel {
     background: var(--panel); border: 1px solid var(--line);
-    border-radius: 10px; padding: 20px; margin-bottom: 18px;
+    border-radius: 5px; padding: 24px; margin-bottom: 22px;
+    box-shadow: rgba(0, 0, 0, 0.04) 0 5px 15px 0;
   }
-  label { display: block; font-weight: 600; font-size: 0.86rem; margin-bottom: 6px; }
-  .hint { font-weight: 400; color: var(--soft); }
+  @media (max-width: 599px) { .panel { padding: 18px 16px; } }
+  .panel-title {
+    font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: -0.005em;
+    margin: 0 0 20px; padding-bottom: 14px; border-bottom: 1px solid var(--line);
+  }
+  label { display: block; font-weight: 600; font-size: 15px; line-height: 22px; margin-bottom: 6px; }
+  .hint { font-weight: 400; color: var(--soft); font-size: 15px; line-height: 22px; }
   input[type=text] {
-    width: 100%; padding: 9px 11px; font: inherit; color: var(--ink);
-    background: var(--bg); border: 1px solid var(--line); border-radius: 7px;
+    width: 100%; padding: 10px 12px; font: inherit; font-size: 16px; color: var(--ink);
+    background: var(--bg); border: 1px solid var(--field); border-radius: 5px;
   }
-  input[type=text].mono { font-family: var(--mono); letter-spacing: 0.06em; }
-  input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .row { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
-  @media (max-width: 620px) { .row { grid-template-columns: 1fr; } }
+  input[type=text]::placeholder { color: var(--soft); opacity: 0.8; }
+  input[type=text].mono { font-family: var(--mono); font-size: 17px; letter-spacing: 0.08em; }
+  input:focus-visible, button:focus-visible, summary:focus-visible, a:focus-visible {
+    outline: 2px solid var(--ink); outline-offset: 2px;
+  }
+  .allele-pick { display: flex; align-items: stretch; }
+  .allele-pick select {
+    flex: none; font: inherit; font-size: 16px; color: var(--ink); cursor: pointer;
+    padding: 10px 34px 10px 12px; border: 1px solid var(--field); border-right: 0;
+    border-radius: 5px 0 0 5px; background-color: var(--tint);
+    -webkit-appearance: none; appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%;
+    background-size: 5px 5px; background-repeat: no-repeat;
+  }
+  .allele-pick select:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .allele-pick .star {
+    display: grid; place-items: center; padding: 0 8px; font-family: var(--mono); font-size: 17px;
+    border-top: 1px solid var(--field); border-bottom: 1px solid var(--field); background: var(--tint); color: var(--soft);
+  }
+  .allele-pick input[type=text] { flex: 1; min-width: 0; border-radius: 0 5px 5px 0; }
+  .row { display: grid; gap: 22px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 620px) { .row { grid-template-columns: 1fr; gap: 0; } }
   .field { position: relative; margin-bottom: 16px; }
+  .field-note { margin: 6px 0 0; font-size: 14px; line-height: 20px; color: var(--soft); min-height: 20px; }
   ul.ac {
     list-style: none; margin: 4px 0 0; padding: 4px; position: absolute;
     z-index: 5; left: 0; right: 0; background: var(--panel);
-    border: 1px solid var(--line); border-radius: 7px; max-height: 210px;
-    overflow: auto; box-shadow: 0 6px 20px rgba(0,0,0,.13);
+    border: 1px solid var(--line); border-radius: 5px; max-height: 210px;
+    overflow: auto; box-shadow: rgba(0, 0, 0, 0.1) 0 5px 15px 0;
   }
   ul.ac:empty { display: none; }
-  ul.ac li { padding: 6px 9px; border-radius: 5px; cursor: pointer; font-family: var(--mono); font-size: 0.88rem; }
+  ul.ac li { padding: 6px 10px; border-radius: 3px; cursor: pointer; font-family: var(--mono); font-size: 15px; }
   ul.ac li[aria-disabled="true"] { color: var(--soft); cursor: not-allowed; }
-  ul.ac li:hover, ul.ac li[data-on="1"] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-  ul.ac li .why { font-family: system-ui, sans-serif; font-size: 0.78rem; color: var(--soft); margin-left: 6px; }
+  ul.ac li:hover, ul.ac li[data-on="1"] { background: var(--tint-2); }
+  ul.ac li .why { font-family: var(--sans); font-size: 12px; color: var(--soft); margin-left: 6px; }
   button {
-    font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 7px;
-    border: 1px solid transparent; background: var(--accent); color: #fff; cursor: pointer;
+    font: inherit; font-size: 15px; line-height: 22px; font-weight: 500;
+    padding: 11px 26px 10px; border-radius: 5px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent);
+    box-shadow: rgba(0, 0, 0, 0.1) 0 5px 15px 0; transition: background-color 0.2s ease;
   }
-  button.ghost { background: transparent; border-color: var(--line); color: var(--ink); font-weight: 500; }
+  button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button.ghost {
+    background: var(--tint); border-color: var(--line); color: var(--ink);
+    box-shadow: rgba(0, 0, 0, 0.025) 0 5px 15px 0;
+  }
+  button.ghost:hover:not(:disabled) { background: var(--tint-2); border-color: var(--line); }
   button:disabled { opacity: .5; cursor: not-allowed; }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  .msg { margin: 14px 0 0; padding: 10px 12px; border-radius: 7px; font-size: 0.9rem; }
-  .msg.bad { background: color-mix(in srgb, var(--bad) 13%, transparent); color: var(--bad); }
-  .msg.ok { background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok); }
-  dl.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 14px; margin: 0 0 18px; }
-  dl.stats dt { font-size: 0.74rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
-  dl.stats dd { margin: 2px 0 0; font-size: 1.22rem; font-variant-numeric: tabular-nums; }
-  .seq { font-family: var(--mono); font-size: 0.8rem; line-height: 1.75; word-break: break-all; margin: 0; }
+  .msg { margin: 16px 0 0; padding: 10px 14px; border-radius: 5px; font-size: 15px; line-height: 22px; }
+  .msg.bad { background: var(--bad-bg); color: var(--bad); }
+  .msg.ok { background: var(--ok-bg); color: var(--ok); }
+  dl.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 16px; margin: 0 0 20px; }
+  dl.stats > div { border-top: 2px solid var(--line); padding-top: 8px; }
+  dl.stats dt { font-size: 12px; line-height: 18px; text-transform: uppercase; letter-spacing: 1px; color: var(--soft); }
+  dl.stats dd { margin: 2px 0 0; font-size: 22px; line-height: 30px; font-variant-numeric: tabular-nums; }
+  /* The three block widths, each under a bar in its chain's colour, so the
+     numbers say which part of the complex they measure without being labelled. */
+  dl.stats dd.chain-widths { display: flex; gap: 9px; }
+  .chain-width { flex: 1; min-width: 0; font-size: 18px; line-height: 26px; }
+  .chain-width .swatch-bar { display: block; height: 4px; border-radius: 2px; margin-bottom: 4px; }
+  .chain-width.m .swatch-bar { background: var(--mhc-mark); }
+  .chain-width.b .swatch-bar { background: var(--b2m-mark); }
+  .chain-width.p .swatch-bar { background: var(--pep-mark); }
+  .seq {
+    font-family: var(--mono); font-size: 14px; line-height: 1.75; word-break: break-all; margin: 0;
+    background: var(--seq-bg); border: 1px solid var(--line);
+    border-radius: 5px; padding: 12px 14px;
+  }
   .seq .m { color: var(--mhc); } .seq .b { color: var(--b2m); } .seq .p { color: var(--pep); font-weight: 700; }
-  .key { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.8rem; color: var(--soft); margin: 0 0 10px; }
+  .key { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; line-height: 22px; color: var(--soft); margin: 10px 0 0; }
   .key b { font-weight: 600; }
-  .key .m { color: var(--mhc); } .key .b { color: var(--b2m); } .key .p { color: var(--pep); }
-  details { margin-top: 16px; font-size: 0.9rem; }
-  summary { cursor: pointer; font-weight: 600; }
-  ol.steps { padding-left: 20px; } ol.steps li { margin: 8px 0; }
-  code { font-family: var(--mono); font-size: 0.85em; background: var(--bg); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); }
-  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 14px; }
-  .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s linear; }
-  .viewer { height: 420px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 16px; background: var(--bg); }
+  .key .m { color: var(--mhc-mark); } .key .b { color: var(--b2m-mark); } .key .p { color: var(--pep-mark); }
+  details { margin-top: 18px; font-size: 15px; line-height: 24px; border-top: 1px solid var(--line); padding-top: 14px; }
+  summary { cursor: pointer; font-weight: 500; }
+  ol.steps { padding-left: 20px; } ol.steps li { margin: 8px 0; max-width: 740px; }
+  code { font-family: var(--mono); font-size: 0.95em; background: var(--tint); padding: 1px 5px; border-radius: 3px; border: 1px solid var(--line); }
+  .bar { height: 6px; border-radius: 3px; background: var(--tint-2); overflow: hidden; margin-top: 16px; }
+  .bar span { display: block; height: 100%; width: 0; background: var(--ink); transition: width .2s linear; }
+  .viewer { height: 420px; border: 1px solid var(--line); border-radius: 5px; margin-bottom: 16px; background: var(--bg); }
   .viewer:empty::after {
     content: "The structure appears here"; display: grid; place-items: center;
-    height: 100%; color: var(--soft); font-size: 0.86rem;
+    height: 100%; color: var(--soft); font-size: 14px;
   }
-  footer { color: var(--soft); font-size: 0.84rem; border-top: 1px solid var(--line); padding-top: 16px; }
-  footer a { color: var(--accent); }
+
+  /* ---- footer ---- */
+  .site-footer {
+    margin-top: 2em; padding: 30px 0 40px; border-top: 1px solid var(--line);
+    background: var(--bg); font-size: 14px; line-height: 22px;
+  }
+  .site-footer .brand { margin-bottom: 18px; }
+  .site-footer .brand .logo { height: 32px; }
+  .site-footer p { margin: 0 0 10px; max-width: 740px; }
+  .site-footer .versions { color: var(--soft); }
+  .site-footer .versions a { color: inherit; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<div class="wrap">
+<header class="site-header" role="banner">
+  <div class="container">
+    <a href="./" class="brand" aria-label="histo.fyi logo: HISTOFold Lite home">
+      <svg class="logo" role="img" aria-hidden="true" focusable="false" viewBox="0 0 199 80" xmlns="http://www.w3.org/2000/svg">
+    <g stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+        <g transform="translate(1.000000, 0.000000)">
+            <g opacity="0.495326451">
+                <path d="M39.2,0.219101124 L39.199,17.266 L43.2,17.2668539 L38.7,26.2668539 L34.2,17.2668539 L38.199,17.266 L38.2,0.219101124 L39.2,0.219101124 Z" fill="#0A0039" fill-rule="nonzero"></path>
+                <line x1="0" y1="0.719101124" x2="191.894245" y2="0.719101124" stroke="#0A0039" stroke-linecap="square"></line>
+                <path d="M192.394245,0.219101124 L192.394,17.266 L196.394245,17.2668539 L191.894245,26.2668539 L187.394245,17.2668539 L191.394,17.266 L191.394245,0.219101124 L192.394245,0.219101124 Z" fill="#0A0039" fill-rule="nonzero"></path>
+            </g>
+            <path d="M11.7936,67.4157303 L11.7936,53.3465169 C11.7936,51.8507865 12.1836,50.6744569 12.9636,49.8175281 C13.7436,48.9605993 14.82,48.5321348 16.1928,48.5321348 C17.5032,48.5321348 18.5484,48.9605993 19.3284,49.8175281 C20.1084,50.6744569 20.4984,51.8507865 20.4984,53.3465169 L20.4984,53.3465169 L20.4984,67.4157303 L29.6712,67.4157303 L29.6712,52.131236 C29.6712,48.7035206 28.7898,45.9847191 27.027,43.9748315 C25.2642,41.9649438 22.8852,40.96 19.89,40.96 C18.0804,40.96 16.4814,41.3261423 15.093,42.058427 C13.7046,42.7907116 12.6048,43.7489139 11.7936,44.9330337 L11.7936,44.9330337 L11.7936,32.8269663 L2.6208,32.8269663 L2.6208,67.4157303 L11.7936,67.4157303 Z M39.3588,38.7631461 C40.95,38.7631461 42.237,38.3191011 43.2198,37.4310112 C44.2026,36.5429213 44.694,35.4289139 44.694,34.0889888 C44.694,32.7179026 44.2026,31.5805243 43.2198,30.6768539 C42.237,29.7731835 40.95,29.3213483 39.3588,29.3213483 C37.7364,29.3213483 36.4338,29.7731835 35.451,30.6768539 C34.4682,31.5805243 33.9768,32.7179026 33.9768,34.0889888 C33.9768,35.4289139 34.4682,36.5429213 35.451,37.4310112 C36.4338,38.3191011 37.7364,38.7631461 39.3588,38.7631461 Z M43.8984,67.4157303 L43.8984,41.1937079 L34.7256,41.1937079 L34.7256,67.4157303 L43.8984,67.4157303 Z M60.3252,67.7429213 C62.5404,67.7429213 64.467,67.3923596 66.105,66.691236 C67.743,65.9901124 69.0066,65.0319101 69.8958,63.8166292 C70.785,62.6013483 71.2296,61.2302622 71.2296,59.7033708 C71.2296,57.8025468 70.7538,56.2990262 69.8022,55.192809 C68.8506,54.0865918 67.743,53.2841948 66.4794,52.785618 C65.2158,52.2870412 63.6324,51.835206 61.7292,51.4301124 C60.138,51.0873408 58.9836,50.7523596 58.266,50.4251685 C57.5484,50.0979775 57.1896,49.6227715 57.1896,48.9995506 C57.1896,48.5009738 57.3846,48.1114607 57.7746,47.8310112 C58.1646,47.5505618 58.734,47.4103371 59.4828,47.4103371 C60.45,47.4103371 61.2222,47.6362547 61.7994,48.0880899 C62.3766,48.5399251 62.7432,49.1865169 62.8992,50.0278652 L62.8992,50.0278652 L71.1828,50.0278652 C70.8708,47.2856929 69.732,45.0732584 67.7664,43.3905618 C65.8008,41.7078652 63.102,40.8665169 59.67,40.8665169 C57.3612,40.8665169 55.3878,41.2404494 53.7498,41.9883146 C52.1118,42.7361798 50.8716,43.7411236 50.0292,45.0031461 C49.1868,46.2651685 48.7656,47.675206 48.7656,49.2332584 C48.7656,51.0405993 49.2258,52.4740075 50.1462,53.5334831 C51.0666,54.5929588 52.1508,55.3564045 53.3988,55.8238202 C54.6468,56.291236 56.2068,56.7119101 58.0788,57.0858427 C59.7324,57.4597753 60.918,57.8025468 61.6356,58.1141573 C62.3532,58.4257678 62.712,58.908764 62.712,59.5631461 C62.712,60.0617228 62.4936,60.4668165 62.0568,60.778427 C61.62,61.0900375 61.0272,61.2458427 60.2784,61.2458427 C59.3112,61.2458427 58.5,61.0121348 57.8448,60.5447191 C57.1896,60.0773034 56.7996,59.4229213 56.6748,58.581573 L56.6748,58.581573 L47.7828,58.581573 C47.9076,60.3265918 48.5082,61.8924345 49.5846,63.2791011 C50.661,64.6657678 52.1274,65.7564045 53.9838,66.5510112 C55.8402,67.345618 57.954,67.7429213 60.3252,67.7429213 Z M91.2132,67.4157303 L91.2132,59.6098876 L88.5456,59.6098876 C87.7656,59.6098876 87.2118,59.4540824 86.8842,59.1424719 C86.5566,58.8308614 86.3928,58.3167041 86.3928,57.6 L86.3928,57.6 L86.3928,48.8125843 L91.1664,48.8125843 L91.1664,41.1937079 L86.3928,41.1937079 L86.3928,34.8368539 L77.1732,34.8368539 L77.1732,41.1937079 L73.944,41.1937079 L73.944,48.8125843 L77.1732,48.8125843 L77.1732,57.4597753 C77.1732,64.0970787 80.5272,67.4157303 87.2352,67.4157303 L87.2352,67.4157303 L91.2132,67.4157303 Z M107.64,67.7429213 C110.2608,67.7429213 112.6164,67.197603 114.7068,66.1069663 C116.7972,65.0163296 118.443,63.4504869 119.6442,61.4094382 C120.8454,59.3683895 121.446,56.9923596 121.446,54.2813483 C121.446,51.5703371 120.8454,49.2020974 119.6442,47.1766292 C118.443,45.151161 116.805,43.5931086 114.7302,42.5024719 C112.6554,41.4118352 110.3076,40.8665169 107.6868,40.8665169 C105.066,40.8665169 102.7182,41.4118352 100.6434,42.5024719 C98.5686,43.5931086 96.9306,45.151161 95.7294,47.1766292 C94.5282,49.2020974 93.9276,51.5703371 93.9276,54.2813483 C93.9276,57.0235206 94.5204,59.4073408 95.706,61.432809 C96.8916,63.4582772 98.5218,65.0163296 100.5966,66.1069663 C102.6714,67.197603 105.0192,67.7429213 107.64,67.7429213 Z M107.64,59.7968539 C106.3608,59.7968539 105.3156,59.3294382 104.5044,58.3946067 C103.6932,57.4597753 103.2876,56.0886891 103.2876,54.2813483 C103.2876,52.5051685 103.7088,51.1496629 104.5512,50.2148315 C105.3936,49.28 106.4388,48.8125843 107.6868,48.8125843 C108.9348,48.8125843 109.9878,49.28 110.8458,50.2148315 C111.7038,51.1496629 112.1328,52.5051685 112.1328,54.2813483 C112.1328,56.0575281 111.7038,57.420824 110.8458,58.371236 C109.9878,59.3216479 108.9192,59.7968539 107.64,59.7968539 Z M129.636,67.7896629 C131.2272,67.7896629 132.5142,67.3378277 133.497,66.4341573 C134.4798,65.5304869 134.9712,64.4086891 134.9712,63.068764 C134.9712,61.6976779 134.4798,60.5602996 133.497,59.6566292 C132.5142,58.7529588 131.2272,58.3011236 129.636,58.3011236 C128.0136,58.3011236 126.711,58.7529588 125.7282,59.6566292 C124.7454,60.5602996 124.254,61.6976779 124.254,63.068764 C124.254,64.4398502 124.7454,65.5694382 125.7282,66.4575281 C126.711,67.345618 128.0136,67.7896629 129.636,67.7896629 Z M149.3388,67.4157303 L149.3388,48.8125843 L153.4572,48.8125843 L153.4572,41.1937079 L149.3388,41.1937079 C149.4012,40.1965543 149.6664,39.4720599 150.1344,39.0202247 C150.6024,38.5683895 151.3356,38.3424719 152.334,38.3424719 C152.7708,38.3424719 153.114,38.3580524 153.3636,38.3892135 L153.3636,38.3892135 L153.3636,30.5833708 C152.958,30.5522097 152.3808,30.5366292 151.632,30.5366292 C147.9192,30.5366292 145.0722,31.4325094 143.091,33.2242697 C141.1098,35.01603 140.1192,37.5946067 140.1192,40.96 L140.1192,40.96 L140.1192,41.1937079 L137.2644,41.1937079 L137.2644,48.8125843 L140.1192,48.8125843 L140.1192,67.4157303 L149.3388,67.4157303 Z M168.3396,79.8957303 L185.0004,41.1937079 L174.9384,41.1937079 L169.6032,56.0575281 L164.0808,41.1937079 L153.8784,41.1937079 L164.6424,66.2939326 L158.3712,79.8957303 L168.3396,79.8957303 Z M192.0204,38.7631461 C193.6116,38.7631461 194.8986,38.3191011 195.8814,37.4310112 C196.8642,36.5429213 197.3556,35.4289139 197.3556,34.0889888 C197.3556,32.7179026 196.8642,31.5805243 195.8814,30.6768539 C194.8986,29.7731835 193.6116,29.3213483 192.0204,29.3213483 C190.398,29.3213483 189.0954,29.7731835 188.1126,30.6768539 C187.1298,31.5805243 186.6384,32.7179026 186.6384,34.0889888 C186.6384,35.4289139 187.1298,36.5429213 188.1126,37.4310112 C189.0954,38.3191011 190.398,38.7631461 192.0204,38.7631461 Z M196.56,67.4157303 L196.56,41.1937079 L187.3872,41.1937079 L187.3872,67.4157303 L196.56,67.4157303 Z" fill="#0A0039" fill-rule="nonzero"></path>
+        </g>
+    </g>
+</svg>
+    </a>
+    <nav class="primary-navigation" aria-label="Primary">
+      <ul>
+        <li><a class="is-active" href="./" aria-current="page">HISTOFold Lite</a></li>
+        <li><a href="https://github.com/drchristhorpe/HISTOFold">HISTOFold</a></li>
+        <li><a href="https://localfold.org">LocalFold</a></li>
+        <li><a href="https://www.histo.fyi/">histo.fyi</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main class="container">
+  <div class="phase-banner">
+    <span class="phase-label">Alpha</span>
+    <span>9mers only for now. Everything runs in this browser; nothing leaves your computer.</span>
+  </div>
   <h1>HISTOFold Lite</h1>
   <p class="sub">
-    Peptide:MHC class I alignments, tuned. Pick an allele and a 9mer; the
-    sequence is spliced into a curated pMHC alignment and never leaves this
-    machine.
+    Predict peptide:MHC Class I complex structures by running an AlphaFold2 instance in your browser. This is made possible by the LocalFold project by Sergey Ovchinnikov.
+  </p>
+  <p>
+    HISTOFold is a tuned version of AlphaFold2, in which custom Multiple Sequence Alignments (MSAs) encode the relationship between the polymorphic MHC molecule and the peptide repertoire it binds. These MSAs serve as inputs to improve AlphaFold2’s predictive accuracy.
   </p>
 
   <div class="panel">
+    <h2 class="panel-title">Build your complex</h2>
     <div class="row">
       <div class="field">
-        <label for="allele">Allele <span class="hint">— HLA-A*02:01, or paste a sequence below</span></label>
-        <input id="allele" type="text" autocomplete="off" spellcheck="false"
-               placeholder="HLA-A*02:01" aria-describedby="allele-status">
+        <label for="allele">Allele <span class="hint">— locus, then allele number</span></label>
+        <div class="allele-pick">
+          <select id="locus" aria-label="Locus">
+            <option value="A">HLA-A</option>
+            <option value="B">HLA-B</option>
+            <option value="C">HLA-C</option>
+          </select>
+          <span class="star" aria-hidden="true">*</span>
+          <input id="allele" class="mono" type="text" autocomplete="off" spellcheck="false"
+                 placeholder="02:01" aria-describedby="allele-status">
+        </div>
         <ul class="ac" id="ac" role="listbox" aria-label="Matching alleles"></ul>
+        <p id="allele-status" class="field-note" aria-live="polite"></p>
       </div>
       <div class="field">
         <label for="peptide">Peptide <span class="hint">— 9 residues</span></label>
         <input id="peptide" class="mono" type="text" autocomplete="off" spellcheck="false"
-               maxlength="40" placeholder="FLPSDFFPS">
+               maxlength="40" placeholder="GILGFVFTL">
       </div>
     </div>
 
-    <details>
-      <summary>Or give the MHC &#945; chain yourself</summary>
-      <p class="hint" style="margin:8px 0">
-        274 residues, mature chain from the first residue. Overrides the allele box.
-        Use this for an allele IPD does not resolve, or a non-human class I.
-      </p>
-      <input id="mhc" class="mono" type="text" autocomplete="off" spellcheck="false"
-             placeholder="GSHSMRYF&hellip;">
-    </details>
-
     <div class="actions" style="margin-top:18px">
-      <button id="build" type="button">Build alignment</button>
-      <span id="allele-status" class="hint" aria-live="polite"></span>
+      <button id="build" type="button">Setup prediction</button>
+      <button id="edit" type="button" class="ghost" hidden>Edit/start again</button>
     </div>
     <p id="msg" class="msg" hidden role="status"></p>
   </div>
 
   <div class="panel" id="out" hidden>
+    <h2 class="panel-title">Ready to predict</h2>
     <dl class="stats">
-      <div><dt>Rows</dt><dd id="s-rows">—</dd></div>
-      <div><dt>Columns</dt><dd id="s-cols">—</dd></div>
-      <div><dt>Chains</dt><dd id="s-chains">—</dd></div>
-      <div><dt>Size</dt><dd id="s-size">—</dd></div>
+      <div><dt>MSA rows</dt><dd id="s-rows">—</dd></div>
+      <div><dt>MSA columns</dt><dd id="s-cols">—</dd></div>
+      <div><dt>MSA chains</dt>
+        <dd class="chain-widths">
+          <span class="chain-width m" title="MHC &#945; chain"><span class="swatch-bar"></span><span id="s-mhc">—</span></span>
+          <span class="chain-width b" title="&#946;2-microglobulin"><span class="swatch-bar"></span><span id="s-b2m">—</span></span>
+          <span class="chain-width p" title="peptide"><span class="swatch-bar"></span><span id="s-pep">—</span></span>
+        </dd>
+      </div>
+      <div><dt>MSA size</dt><dd id="s-size">—</dd></div>
     </dl>
 
-    <p class="key">
-      <span><b class="m">&#9632;</b> MHC &#945; <span id="k-mhc"></span></span>
-      <span><b class="b">&#9632;</b> &#946;2m <span id="k-b2m"></span></span>
-      <span><b class="p">&#9632;</b> peptide <span id="k-pep"></span></span>
-    </p>
     <p class="seq" id="query"></p>
+    <p class="key">
+      <span><b class="m">&#9632;</b> MHC &#945;</span>
+      <span><b class="b">&#9632;</b> &#946;2m</span>
+      <span><b class="p">&#9632;</b> peptide</span>
+    </p>
 
     <div class="actions" style="margin-top:18px">
       <button id="fold" type="button">Fold</button>
       <button id="stop" type="button" class="ghost" hidden>Stop</button>
       <button id="dl" type="button" class="ghost">Download .a3m</button>
       <button id="cp" type="button" class="ghost">Copy chains</button>
+    </div>
+    <div class="field" id="chains-fallback" hidden style="margin-top:14px">
+      <label for="chains-out">Chains <span class="hint">&mdash; selected; copy with &#8984;C</span></label>
+      <input id="chains-out" class="mono" type="text" readonly>
     </div>
     <p id="fold-msg" class="msg" hidden role="status"></p>
     <div id="bar" class="bar" hidden><span id="bar-fill"></span></div>
@@ -189,17 +364,37 @@
     </p>
   </div>
 
-  <footer>
+</main>
+
+<footer class="site-footer">
+  <div class="container">
+    <a href="./" class="brand" aria-label="histo.fyi logo: back to top">
+      <svg class="logo" role="img" aria-hidden="true" focusable="false" viewBox="0 0 199 80" xmlns="http://www.w3.org/2000/svg">
+    <g stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+        <g transform="translate(1.000000, 0.000000)">
+            <g opacity="0.495326451">
+                <path d="M39.2,0.219101124 L39.199,17.266 L43.2,17.2668539 L38.7,26.2668539 L34.2,17.2668539 L38.199,17.266 L38.2,0.219101124 L39.2,0.219101124 Z" fill="#0A0039" fill-rule="nonzero"></path>
+                <line x1="0" y1="0.719101124" x2="191.894245" y2="0.719101124" stroke="#0A0039" stroke-linecap="square"></line>
+                <path d="M192.394245,0.219101124 L192.394,17.266 L196.394245,17.2668539 L191.894245,26.2668539 L187.394245,17.2668539 L191.394,17.266 L191.394245,0.219101124 L192.394245,0.219101124 Z" fill="#0A0039" fill-rule="nonzero"></path>
+            </g>
+            <path d="M11.7936,67.4157303 L11.7936,53.3465169 C11.7936,51.8507865 12.1836,50.6744569 12.9636,49.8175281 C13.7436,48.9605993 14.82,48.5321348 16.1928,48.5321348 C17.5032,48.5321348 18.5484,48.9605993 19.3284,49.8175281 C20.1084,50.6744569 20.4984,51.8507865 20.4984,53.3465169 L20.4984,53.3465169 L20.4984,67.4157303 L29.6712,67.4157303 L29.6712,52.131236 C29.6712,48.7035206 28.7898,45.9847191 27.027,43.9748315 C25.2642,41.9649438 22.8852,40.96 19.89,40.96 C18.0804,40.96 16.4814,41.3261423 15.093,42.058427 C13.7046,42.7907116 12.6048,43.7489139 11.7936,44.9330337 L11.7936,44.9330337 L11.7936,32.8269663 L2.6208,32.8269663 L2.6208,67.4157303 L11.7936,67.4157303 Z M39.3588,38.7631461 C40.95,38.7631461 42.237,38.3191011 43.2198,37.4310112 C44.2026,36.5429213 44.694,35.4289139 44.694,34.0889888 C44.694,32.7179026 44.2026,31.5805243 43.2198,30.6768539 C42.237,29.7731835 40.95,29.3213483 39.3588,29.3213483 C37.7364,29.3213483 36.4338,29.7731835 35.451,30.6768539 C34.4682,31.5805243 33.9768,32.7179026 33.9768,34.0889888 C33.9768,35.4289139 34.4682,36.5429213 35.451,37.4310112 C36.4338,38.3191011 37.7364,38.7631461 39.3588,38.7631461 Z M43.8984,67.4157303 L43.8984,41.1937079 L34.7256,41.1937079 L34.7256,67.4157303 L43.8984,67.4157303 Z M60.3252,67.7429213 C62.5404,67.7429213 64.467,67.3923596 66.105,66.691236 C67.743,65.9901124 69.0066,65.0319101 69.8958,63.8166292 C70.785,62.6013483 71.2296,61.2302622 71.2296,59.7033708 C71.2296,57.8025468 70.7538,56.2990262 69.8022,55.192809 C68.8506,54.0865918 67.743,53.2841948 66.4794,52.785618 C65.2158,52.2870412 63.6324,51.835206 61.7292,51.4301124 C60.138,51.0873408 58.9836,50.7523596 58.266,50.4251685 C57.5484,50.0979775 57.1896,49.6227715 57.1896,48.9995506 C57.1896,48.5009738 57.3846,48.1114607 57.7746,47.8310112 C58.1646,47.5505618 58.734,47.4103371 59.4828,47.4103371 C60.45,47.4103371 61.2222,47.6362547 61.7994,48.0880899 C62.3766,48.5399251 62.7432,49.1865169 62.8992,50.0278652 L62.8992,50.0278652 L71.1828,50.0278652 C70.8708,47.2856929 69.732,45.0732584 67.7664,43.3905618 C65.8008,41.7078652 63.102,40.8665169 59.67,40.8665169 C57.3612,40.8665169 55.3878,41.2404494 53.7498,41.9883146 C52.1118,42.7361798 50.8716,43.7411236 50.0292,45.0031461 C49.1868,46.2651685 48.7656,47.675206 48.7656,49.2332584 C48.7656,51.0405993 49.2258,52.4740075 50.1462,53.5334831 C51.0666,54.5929588 52.1508,55.3564045 53.3988,55.8238202 C54.6468,56.291236 56.2068,56.7119101 58.0788,57.0858427 C59.7324,57.4597753 60.918,57.8025468 61.6356,58.1141573 C62.3532,58.4257678 62.712,58.908764 62.712,59.5631461 C62.712,60.0617228 62.4936,60.4668165 62.0568,60.778427 C61.62,61.0900375 61.0272,61.2458427 60.2784,61.2458427 C59.3112,61.2458427 58.5,61.0121348 57.8448,60.5447191 C57.1896,60.0773034 56.7996,59.4229213 56.6748,58.581573 L56.6748,58.581573 L47.7828,58.581573 C47.9076,60.3265918 48.5082,61.8924345 49.5846,63.2791011 C50.661,64.6657678 52.1274,65.7564045 53.9838,66.5510112 C55.8402,67.345618 57.954,67.7429213 60.3252,67.7429213 Z M91.2132,67.4157303 L91.2132,59.6098876 L88.5456,59.6098876 C87.7656,59.6098876 87.2118,59.4540824 86.8842,59.1424719 C86.5566,58.8308614 86.3928,58.3167041 86.3928,57.6 L86.3928,57.6 L86.3928,48.8125843 L91.1664,48.8125843 L91.1664,41.1937079 L86.3928,41.1937079 L86.3928,34.8368539 L77.1732,34.8368539 L77.1732,41.1937079 L73.944,41.1937079 L73.944,48.8125843 L77.1732,48.8125843 L77.1732,57.4597753 C77.1732,64.0970787 80.5272,67.4157303 87.2352,67.4157303 L87.2352,67.4157303 L91.2132,67.4157303 Z M107.64,67.7429213 C110.2608,67.7429213 112.6164,67.197603 114.7068,66.1069663 C116.7972,65.0163296 118.443,63.4504869 119.6442,61.4094382 C120.8454,59.3683895 121.446,56.9923596 121.446,54.2813483 C121.446,51.5703371 120.8454,49.2020974 119.6442,47.1766292 C118.443,45.151161 116.805,43.5931086 114.7302,42.5024719 C112.6554,41.4118352 110.3076,40.8665169 107.6868,40.8665169 C105.066,40.8665169 102.7182,41.4118352 100.6434,42.5024719 C98.5686,43.5931086 96.9306,45.151161 95.7294,47.1766292 C94.5282,49.2020974 93.9276,51.5703371 93.9276,54.2813483 C93.9276,57.0235206 94.5204,59.4073408 95.706,61.432809 C96.8916,63.4582772 98.5218,65.0163296 100.5966,66.1069663 C102.6714,67.197603 105.0192,67.7429213 107.64,67.7429213 Z M107.64,59.7968539 C106.3608,59.7968539 105.3156,59.3294382 104.5044,58.3946067 C103.6932,57.4597753 103.2876,56.0886891 103.2876,54.2813483 C103.2876,52.5051685 103.7088,51.1496629 104.5512,50.2148315 C105.3936,49.28 106.4388,48.8125843 107.6868,48.8125843 C108.9348,48.8125843 109.9878,49.28 110.8458,50.2148315 C111.7038,51.1496629 112.1328,52.5051685 112.1328,54.2813483 C112.1328,56.0575281 111.7038,57.420824 110.8458,58.371236 C109.9878,59.3216479 108.9192,59.7968539 107.64,59.7968539 Z M129.636,67.7896629 C131.2272,67.7896629 132.5142,67.3378277 133.497,66.4341573 C134.4798,65.5304869 134.9712,64.4086891 134.9712,63.068764 C134.9712,61.6976779 134.4798,60.5602996 133.497,59.6566292 C132.5142,58.7529588 131.2272,58.3011236 129.636,58.3011236 C128.0136,58.3011236 126.711,58.7529588 125.7282,59.6566292 C124.7454,60.5602996 124.254,61.6976779 124.254,63.068764 C124.254,64.4398502 124.7454,65.5694382 125.7282,66.4575281 C126.711,67.345618 128.0136,67.7896629 129.636,67.7896629 Z M149.3388,67.4157303 L149.3388,48.8125843 L153.4572,48.8125843 L153.4572,41.1937079 L149.3388,41.1937079 C149.4012,40.1965543 149.6664,39.4720599 150.1344,39.0202247 C150.6024,38.5683895 151.3356,38.3424719 152.334,38.3424719 C152.7708,38.3424719 153.114,38.3580524 153.3636,38.3892135 L153.3636,38.3892135 L153.3636,30.5833708 C152.958,30.5522097 152.3808,30.5366292 151.632,30.5366292 C147.9192,30.5366292 145.0722,31.4325094 143.091,33.2242697 C141.1098,35.01603 140.1192,37.5946067 140.1192,40.96 L140.1192,40.96 L140.1192,41.1937079 L137.2644,41.1937079 L137.2644,48.8125843 L140.1192,48.8125843 L140.1192,67.4157303 L149.3388,67.4157303 Z M168.3396,79.8957303 L185.0004,41.1937079 L174.9384,41.1937079 L169.6032,56.0575281 L164.0808,41.1937079 L153.8784,41.1937079 L164.6424,66.2939326 L158.3712,79.8957303 L168.3396,79.8957303 Z M192.0204,38.7631461 C193.6116,38.7631461 194.8986,38.3191011 195.8814,37.4310112 C196.8642,36.5429213 197.3556,35.4289139 197.3556,34.0889888 C197.3556,32.7179026 196.8642,31.5805243 195.8814,30.6768539 C194.8986,29.7731835 193.6116,29.3213483 192.0204,29.3213483 C190.398,29.3213483 189.0954,29.7731835 188.1126,30.6768539 C187.1298,31.5805243 186.6384,32.7179026 186.6384,34.0889888 C186.6384,35.4289139 187.1298,36.5429213 188.1126,37.4310112 C189.0954,38.3191011 190.398,38.7631461 192.0204,38.7631461 Z M196.56,67.4157303 L196.56,41.1937079 L187.3872,41.1937079 L187.3872,67.4157303 L196.56,67.4157303 Z" fill="#0A0039" fill-rule="nonzero"></path>
+        </g>
+    </g>
+</svg>
+    </a>
     <p>
       Tuned alignments from
       <a href="https://github.com/drchristhorpe/HISTOFold">HISTOFold</a> (Chris Thorpe).
-      Folding by <a href="https://github.com/sokrypton/localfold">LocalFold</a>
+      Folding by <a href="https://localfold.org">LocalFold</a>
       (Sergey Ovchinnikov), which runs AlphaFold 2 on WebGPU in the browser and
       without which none of this would exist. Allele sequences from IPD-IMGT/HLA.
       AlphaFold 2 parameters remain under DeepMind's CC BY 4.0 parameters licence.
     </p>
-  </footer>
-</div>
+    <p class="versions">
+      Peptide length: 9 / Alignment: v3b (2,267 rows) / Model: AlphaFold 2 multimer
+    </p>
+  </div>
+</footer>
 
 <!-- py2Dmol, vendored inside LocalFold. Not a module, and the page works
      without it: a failed load costs the picture, not the fold or the files. -->
@@ -234,14 +429,47 @@ const ready = (async () => {
   say(`Could not load the data files (${error.message}). Serve this directory over HTTP rather than opening the file directly.`, "bad");
 });
 
-// --- allele autocomplete ---------------------------------------------------
+// --- allele: a locus dropdown plus the allele number ------------------------
+// A full name typed or pasted into the number box (HLA-B*27:05, B*27:05) is
+// taken as written, and moves the dropdown to match so the two never disagree.
+// A name typed or pasted whole (HLA-B*27:05, B*27:05) names its own locus and
+// moves the dropdown to match, so the two halves can never disagree.
+const FULL_NAME = /^(?:HLA[-_])?([ABC])\*?(.*)$/i;
+
+function alleleQuery() {
+  const typed = $("allele").value.trim();
+  let locus = $("locus").value, number = typed;
+
+  // An index slug, pasted whole, is already a name the lookup reads.
+  const slug = /^hla_([abc])_\d+_\d+$/i.exec(typed);
+  if (slug !== null) {
+    $("locus").value = slug[1].toUpperCase();
+    return typed;
+  }
+
+  const full = FULL_NAME.exec(typed);
+  if (full !== null) {
+    locus = full[1].toUpperCase();
+    number = full[2].trim();
+    $("locus").value = locus;
+  }
+
+  // IPD writes the group as two digits, and so does the index, but a reader
+  // who types 2:01 means 02:01 - pad it so the suggestions find it too.
+  const fields = /^(\d{1,3}):(\d{2,3})(.*)$/.exec(number);
+  if (fields !== null) number = `${fields[1].padStart(2, "0")}:${fields[2]}${fields[3]}`;
+
+  return `HLA-${locus}*${number}`;
+}
+
 const ac = $("ac");
 function closeAc() { ac.replaceChildren(); }
 
-$("allele").addEventListener("input", (event) => {
+function suggest() {
   chosen = null;
   if (index === null) return;
-  const hits = index.search(event.target.value, 8);
+  if ($("allele").value.trim() === "") { closeAc(); return; }
+  const hits = index.search(alleleQuery(), 8);
   ac.replaceChildren(...hits.map((hit) => {
     const li = document.createElement("li");
     li.textContent = hit.name;
@@ -255,13 +483,25 @@ $("allele").addEventListener("input", (event) => {
     } else {
       li.addEventListener("mousedown", (e) => {
         e.preventDefault();
-        $("allele").value = hit.name;
+        const [locus, number] = hit.name.replace(/^HLA-/, "").split("*");
+        $("locus").value = locus;
+        $("allele").value = number;
         chosen = hit.slug;
         closeAc();
       });
     }
     return li;
   }));
+}
+
+$("allele").addEventListener("input", suggest);
+$("locus").addEventListener("change", () => {
+  // An allele number belongs to its locus: B*27:05 is not a thing under A, so
+  // carrying the number across would offer a different allele than it reads as.
+  $("allele").value = "";
+  chosen = null;
+  closeAc();
+  $("allele").focus();
 });
 $("allele").addEventListener("blur", () => setTimeout(closeAc, 120));
 
@@ -278,10 +518,11 @@ function colourise(mhc, b2m, peptide) {
 
 async function build() {
   await ready;
-  if (index === null) return;
+  if (index === null || $("build").disabled) return;
   closeAc();   // it would otherwise hang over the result while the fold is read
   clearSay();
   $("out").hidden = true;
+  $("chains-fallback").hidden = true;
   built = null;
   // A result belongs to the alignment that produced it: a new splice must not
   // leave the previous fold's numbers and structure on screen under it.
@@ -289,42 +530,56 @@ async function build() {
   foldMsg.hidden = true;
   folded = null;
 
-  const typedMhc = $("mhc").value.trim();
   const peptide = $("peptide").value.trim();
 
   try {
-    let mhc, label;
-    if (typedMhc !== "") {
-      mhc = typedMhc;
-      label = "a sequence you supplied";
-    } else {
-      const found = index.lookup(chosen ?? $("allele").value);
-      mhc = found.sequence;
-      label = found.name;
-    }
-    built = buildAlignment({ template, mhc, b2m: index.b2m, peptide });
+    const found = index.lookup(chosen ?? alleleQuery());
+    built = buildAlignment({ template, mhc: found.sequence, b2m: index.b2m, peptide });
 
     const [m, b, p] = built.chains;
     $("s-rows").textContent = built.rows.toLocaleString();
     $("s-cols").textContent = built.query.length.toLocaleString();
-    $("s-chains").textContent = built.chains.join(" / ");
+    $("s-mhc").textContent = `${m}`;
+    $("s-b2m").textContent = `${b}`;
+    $("s-pep").textContent = `${p}`;
     $("s-size").textContent = `${Math.round(built.a3m.length / 1024).toLocaleString()} KB`;
-    $("k-mhc").textContent = `${m}`;
-    $("k-b2m").textContent = `${b}`;
-    $("k-pep").textContent = `${p}`;
     colourise(built.query.slice(0, m), built.query.slice(m, m + b), built.query.slice(m + b));
-    built.name = `${(chosen ?? "mhc").replace(/[^a-z0-9_]/gi, "")}__${built.query.slice(m + b).toLowerCase()}`;
+    built.name = `${found.slug}__${built.query.slice(m + b).toLowerCase()}`;
     $("out").hidden = false;
-    say(`Built for ${label}: ${built.rows.toLocaleString()} rows ready to fold.`, "ok");
+    $("build").disabled = true;
+    $("edit").hidden = false;
   } catch (error) {
     say(error.message, "bad");
   }
 }
 
 $("build").addEventListener("click", build);
-for (const id of ["peptide", "mhc"]) {
-  $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") build(); });
+
+// The typed allele and peptide stay - that is the "edit" - while everything the
+// last setup produced goes, which is the "start again". A stale alignment must
+// not outlive the inputs that made it.
+$("edit").addEventListener("click", () => {
+  running?.abort();
+  $("out").hidden = true;
+  $("result").hidden = true;
+  $("chains-fallback").hidden = true;
+  foldMsg.hidden = true;
+  clearSay();
+  built = null;
+  folded = null;
+  $("build").disabled = false;
+  $("edit").hidden = true;
+  $("allele").focus();
+});
+
+// Changing an input makes the alignment on screen stale, so Setup comes back
+// rather than leaving the reader greyed out of their own edit.
+function reopenSetup() {
+  if ($("build").disabled) $("build").disabled = false;
 }
+for (const id of ["allele", "peptide"]) $(id).addEventListener("input", reopenSetup);
+$("locus").addEventListener("change", reopenSetup);
+$("peptide").addEventListener("keydown", (e) => { if (e.key === "Enter") build(); });
 $("allele").addEventListener("keydown", (e) => { if (e.key === "Enter") { closeAc(); build(); } });
 
 $("dl").addEventListener("click", () => {
@@ -337,14 +592,48 @@ $("dl").addEventListener("click", () => {
   URL.revokeObjectURL(url);
 });
 
+// navigator.clipboard exists only in a secure context, so over http:// to
+// anything but localhost - 0.0.0.0, a LAN address, a machine name - it is
+// simply absent and writeText throws. execCommand still copies there, and if
+// even that is refused the chains go into a field, selected, which no
+// permission can take away.
+async function copyChains(text) {
+  if (typeof navigator.clipboard?.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch { /* fall through to the old way */ }
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.cssText = "position:fixed;top:0;left:-9999px;opacity:0";
+  document.body.append(area);
+  area.select();
+  area.setSelectionRange(0, text.length);
+  let copied = false;
+  try { copied = document.execCommand("copy"); } catch { copied = false; }
+  area.remove();
+  return copied;
+}
+
 $("cp").addEventListener("click", async () => {
   if (built === null) return;
-  try {
-    await navigator.clipboard.writeText(built.chainsJoined);
+  if (await copyChains(built.chainsJoined)) {
+    $("chains-fallback").hidden = true;
     say("Chains copied — paste into LocalFold's sequence box.", "ok");
-  } catch {
-    say("Clipboard refused. The chains are the coloured sequence above, with a colon between the blocks.", "bad");
+    return;
   }
+  const box = $("chains-out");
+  box.value = built.chainsJoined;
+  $("chains-fallback").hidden = false;
+  box.focus();
+  box.select();
+  say(
+    "This browser will not reach the clipboard on an insecure origin. The chains are "
+    + "selected below, ready to copy — or open the page at 127.0.0.1 rather than 0.0.0.0.",
+    "bad",
+  );
 });
 
 // --- folding ---------------------------------------------------------------
