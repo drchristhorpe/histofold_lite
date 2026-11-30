@@ -6,6 +6,9 @@ folded with AlphaFold 2 on your own GPU.
 
 Nothing is installed, no sequence is uploaded, and no alignment is searched.
 
+> An application made possible by Sergey Ovchinnikov's wonderful work with
+> ColabFold and now LocalFold.
+
 ## What this is
 
 Two pieces of other people's work, joined:
