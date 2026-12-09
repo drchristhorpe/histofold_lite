@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HISTOFold Lite — test page</title>
+</head>
+<body>
+<!--
+  The real page with the fold faked. This fetches index.html as it is now and
+  writes it into this document with one addition: an import map, ahead of the
+  page's own module, that resolves ./src/fold.js to test/fake-fold.js. Nothing
+  in index.html knows about it, and every edit to index.html shows here on
+  refresh. Pressing Run prediction replays a saved fold from testpage_data/
+  (see test/fake-fold.js). ?speed=0 skips the waits.
+-->
+<script>
+(async () => {
+  const response = await fetch("./index.html", { cache: "no-store" });
+  let html = await response.text();
+
+  const importMap = '<script type="importmap">'
+    + JSON.stringify({ imports: { "./src/fold.js": "./test/fake-fold.js" } })
+    + "</scr" + "ipt>";
+  const banner = '<div class="phase-banner" style="background:#fbd0e9;color:#990059;border-color:#990059">'
+    + '<span class="phase-label" style="background:#990059;color:#fff">Test page</span>'
+    + "<span>No GPU used. Run prediction replays a saved fold of HLA-B*57:03 + LSSPVTKSW, "
+    + "whatever you set up; its recycles are made up, its final structure and scores are real.</span></div>";
+
+  html = html
+    .replace("<head>", `<head>\n${importMap}`)
+    .replace(/<title>[^<]*<\/title>/, "<title>HISTOFold Lite — test page</title>")
+    .replace('<main class="container">', `<main class="container">\n${banner}`);
+
+  document.open();
+  document.write(html);
+  document.close();
+})();
+</script>
+</body>
+</html>

@@ -226,3 +226,6 @@ __marimo__/
 node_modules/
 outputs/
 *.a3m.download
+
+# macOS
+.DS_Store

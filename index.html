@@ -876,7 +876,9 @@ $("dl-pdb").addEventListener("click", () => {
   if (folded !== null) save(`${built.name}.pdb`, folded.finalPdb, "chemical/x-pdb");
 });
 $("dl-json").addEventListener("click", () => {
-  if (folded !== null) save(`${built.name}_scores.json`, JSON.stringify(folded.confidenceJson, null, 2), "application/json");
+  // confidenceJson is already JSON text (LocalFold's confidenceJson stringifies
+  // it); stringifying it again wrote a file holding one long quoted string.
+  if (folded !== null) save(`${built.name}_scores.json`, folded.confidenceJson, "application/json");
 });
 </script>
 </body>
