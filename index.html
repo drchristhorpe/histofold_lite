@@ -197,17 +197,52 @@
   .seq .m { color: var(--mhc); } .seq .b { color: var(--b2m); } .seq .p { color: var(--pep); font-weight: 700; }
   .key { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; line-height: 22px; color: var(--soft); margin: 10px 0 0; }
   .key b { font-weight: 600; }
+  .key-row { display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap; margin: 10px 0 0; }
+  .key-row .key { margin: 0; }
+  button.small { font-size: 13px; line-height: 18px; padding: 5px 12px; }
   .key .m { color: var(--mhc-mark); } .key .b { color: var(--b2m-mark); } .key .p { color: var(--pep-mark); }
   details { margin-top: 18px; font-size: 15px; line-height: 24px; border-top: 1px solid var(--line); padding-top: 14px; }
   summary { cursor: pointer; font-weight: 500; }
   ol.steps { padding-left: 20px; } ol.steps li { margin: 8px 0; max-width: 740px; }
   code { font-family: var(--mono); font-size: 0.95em; background: var(--tint); padding: 1px 5px; border-radius: 3px; border: 1px solid var(--line); }
+  /* The fold's status line heads a small terminal that logs the run. */
+  .fold-log { margin-top: 16px; }
+  .fold-log #fold-msg {
+    margin: 0; border-radius: 5px 5px 0 0; font-family: var(--mono); font-size: 14px;
+    display: flex; align-items: flex-start; gap: 12px; padding-right: 8px;
+  }
+  .fold-log #fold-msg.run { background: var(--tint-2); color: var(--ink); }
+  .fold-log #fold-msg[hidden] + .term, .fold-log.closed #fold-msg { border-radius: 5px; }
+  #fold-text { flex: 1; min-width: 0; }
+  /* The + and - are two bars, not glyphs: a font's + and minus sit off-centre
+     by different amounts, so text cannot be trusted to land in the middle. */
+  #log-toggle {
+    flex: none; position: relative; width: 24px; height: 24px; padding: 0; margin: -1px 0;
+    border-radius: 4px; box-shadow: none; font-size: 0;
+    background: transparent; border: 1px solid currentColor; color: inherit;
+  }
+  #log-toggle:hover:not(:disabled) { background: rgba(127, 127, 127, 0.15); border-color: currentColor; }
+  #log-toggle::before, #log-toggle::after {
+    content: ""; position: absolute; left: 50%; top: 50%;
+    width: 10px; height: 2px; margin: -1px 0 0 -5px; background: currentColor; border-radius: 1px;
+  }
+  #log-toggle::after { transform: rotate(90deg); display: none; }
+  .fold-log.closed #log-toggle::after { display: block; }
+  .term {
+    margin: 0; padding: 10px 14px; height: 168px; overflow-y: auto;
+    background: #0a0039; color: #dcd8f5; border-radius: 0 0 5px 5px;
+    font-family: var(--mono); font-size: 13px; line-height: 20px;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .term .t { color: #857f9c; }
+  .term .ok { color: #abedab; }
+  .term .bad { color: #fbb3dc; }
   .bar { height: 6px; border-radius: 3px; background: var(--tint-2); overflow: hidden; margin-top: 16px; }
   .bar span { display: block; height: 100%; width: 0; background: var(--ink); transition: width .2s linear; }
-  .viewer { height: 420px; border: 1px solid var(--line); border-radius: 5px; margin-bottom: 16px; background: var(--bg); }
+  .viewer { min-height: 420px; overflow: hidden; border: 1px solid var(--line); border-radius: 5px; margin-bottom: 16px; background: var(--bg); }
   .viewer:empty::after {
     content: "The structure appears here"; display: grid; place-items: center;
-    height: 100%; color: var(--soft); font-size: 14px;
+    height: 420px; color: var(--soft); font-size: 14px;
   }
 
   /* ---- footer ---- */
@@ -312,38 +347,34 @@
     </dl>
 
     <p class="seq" id="query"></p>
-    <p class="key">
-      <span><b class="m">&#9632;</b> MHC &#945;</span>
-      <span><b class="b">&#9632;</b> &#946;2m</span>
-      <span><b class="p">&#9632;</b> peptide</span>
-    </p>
+    <div class="key-row">
+      <p class="key">
+        <span><b class="m">&#9632;</b> MHC &#945;</span>
+        <span><b class="b">&#9632;</b> &#946;2m</span>
+        <span><b class="p">&#9632;</b> peptide</span>
+      </p>
+      <div class="actions">
+        <button id="dl" type="button" class="ghost small">Download .a3m</button>
+        <button id="cp" type="button" class="ghost small">Copy chains</button>
+      </div>
+    </div>
 
     <div class="actions" style="margin-top:18px">
-      <button id="fold" type="button">Fold</button>
+      <button id="fold" type="button">Run prediction</button>
       <button id="stop" type="button" class="ghost" hidden>Stop</button>
-      <button id="dl" type="button" class="ghost">Download .a3m</button>
-      <button id="cp" type="button" class="ghost">Copy chains</button>
     </div>
     <div class="field" id="chains-fallback" hidden style="margin-top:14px">
       <label for="chains-out">Chains <span class="hint">&mdash; selected; copy with &#8984;C</span></label>
       <input id="chains-out" class="mono" type="text" readonly>
     </div>
-    <p id="fold-msg" class="msg" hidden role="status"></p>
+    <div class="fold-log" id="fold-log" hidden>
+      <div id="fold-msg" class="msg" hidden>
+        <span id="fold-text" role="status"></span>
+        <button id="log-toggle" type="button" aria-expanded="true" aria-controls="term" aria-label="Hide log" title="Hide log"></button>
+      </div>
+      <pre class="term" id="term" aria-label="Prediction log"></pre>
+    </div>
     <div id="bar" class="bar" hidden><span id="bar-fill"></span></div>
-
-    <details>
-      <summary>Folding it somewhere else</summary>
-      <ol class="steps">
-        <li>Open <a href="https://localfold.org" target="_blank" rel="noopener">localfold.org</a>.</li>
-        <li><b>Copy chains</b> above, and paste into the sequence box. The three
-          colon-separated chains are what tell LocalFold where the chains divide —
-          the alignment's <code>#274,99,9</code> header does not survive its parser,
-          so without this you would fold one meaningless 382-residue protein.</li>
-        <li>Set the alignment to <b>upload</b>, and give it the downloaded
-          <code>.a3m</code>.</li>
-        <li>Fold with <b>AlphaFold 2 multimer</b>.</li>
-      </ol>
-    </details>
   </div>
 
   <div class="panel" id="result" hidden>
@@ -354,8 +385,8 @@
       <div><dt>Recycles</dt><dd id="r-recycles">—</dd></div>
     </dl>
     <div id="viewer" class="viewer"></div>
-    <div class="actions">
-      <button id="dl-pdb" type="button">Download .pdb</button>
+    <div class="actions" style="margin-top:18px">
+      <button id="dl-pdb" type="button" class="ghost">Download .pdb</button>
       <button id="dl-json" type="button" class="ghost">Download scores</button>
     </div>
     <p class="hint" style="margin-top:14px">
@@ -363,6 +394,20 @@
       are DeepMind's, fetched once by LocalFold and cached by the browser.
     </p>
   </div>
+
+  <section class="panel" id="elsewhere">
+    <h2 class="panel-title">Folding it somewhere else</h2>
+    <ol class="steps">
+      <li>Open <a href="https://localfold.org" target="_blank" rel="noopener">localfold.org</a>.</li>
+      <li>Set up a prediction above, press <b>Copy chains</b>, and paste into the sequence box. The three
+        colon-separated chains are what tell LocalFold where the chains divide —
+        the alignment's <code>#274,99,9</code> header does not survive its parser,
+        so without this you would fold one meaningless 382-residue protein.</li>
+      <li>Set the alignment to <b>upload</b>, and give it the <code>.a3m</code> from
+        <b>Download .a3m</b>.</li>
+      <li>Fold with <b>AlphaFold 2 multimer</b>.</li>
+    </ol>
+  </section>
 
 </main>
 
@@ -528,6 +573,7 @@ async function build() {
   // leave the previous fold's numbers and structure on screen under it.
   $("result").hidden = true;
   foldMsg.hidden = true;
+  $("fold-log").hidden = true;
   folded = null;
 
   const peptide = $("peptide").value.trim();
@@ -545,6 +591,7 @@ async function build() {
     $("s-size").textContent = `${Math.round(built.a3m.length / 1024).toLocaleString()} KB`;
     colourise(built.query.slice(0, m), built.query.slice(m, m + b), built.query.slice(m + b));
     built.name = `${found.slug}__${built.query.slice(m + b).toLowerCase()}`;
+    setUrl({ allele: found.slug, peptide: built.query.slice(m + b) });
     $("out").hidden = false;
     $("build").disabled = true;
     $("edit").hidden = false;
@@ -555,6 +602,36 @@ async function build() {
 
 $("build").addEventListener("click", build);
 
+// --- the URL names the complex -----------------------------------------------
+// A set-up prediction writes ?allele=hla_a_02_01&peptide=GILGFVFTL, so the page
+// can be bookmarked or sent on, and opening such a link sets the same one up.
+// replaceState, not pushState: Back should leave the page, not step through
+// every allele tried on the way.
+function setUrl(params) {
+  const url = new URL(location.href);
+  url.search = params === null ? "" : new URLSearchParams(params).toString();
+  history.replaceState(null, "", url);
+}
+
+(async () => {
+  const params = new URLSearchParams(location.search);
+  const slug = params.get("allele"), peptide = params.get("peptide");
+  if (!slug || !peptide) return;
+  await ready;
+  if (index === null) return;
+  $("peptide").value = peptide;
+  try {
+    const [locus, number] = index.lookup(slug).name.replace(/^HLA-/, "").split("*");
+    $("locus").value = locus;
+    $("allele").value = number;
+    chosen = slug;
+  } catch {
+    // Unknown or unfoldable: put it in the box and let build() say why.
+    $("allele").value = slug;
+  }
+  build();
+})();
+
 // The typed allele and peptide stay - that is the "edit" - while everything the
 // last setup produced goes, which is the "start again". A stale alignment must
 // not outlive the inputs that made it.
@@ -564,11 +641,13 @@ $("edit").addEventListener("click", () => {
   $("result").hidden = true;
   $("chains-fallback").hidden = true;
   foldMsg.hidden = true;
+  $("fold-log").hidden = true;
   clearSay();
   built = null;
   folded = null;
   $("build").disabled = false;
   $("edit").hidden = true;
+  setUrl(null);
   $("allele").focus();
 });
 
@@ -640,11 +719,47 @@ $("cp").addEventListener("click", async () => {
 const foldMsg = $("fold-msg");
 let folded = null, running = null;
 
+// kind: "run" (grey, still going), "ok" (green, done) or "bad" (pink).
 function foldSay(text, kind) {
-  foldMsg.textContent = text;
+  $("fold-text").textContent = text;
   foldMsg.className = `msg ${kind}`;
   foldMsg.hidden = false;
 }
+// --- the terminal under the status line --------------------------------------
+let termStart = 0, weightsLine = null;
+function setLogOpen(open) {
+  $("term").hidden = !open;
+  $("fold-log").classList.toggle("closed", !open);
+  $("log-toggle").setAttribute("aria-expanded", String(open));
+  $("log-toggle").setAttribute("aria-label", open ? "Hide log" : "Show log");
+  $("log-toggle").title = open ? "Hide log" : "Show log";
+}
+$("log-toggle").addEventListener("click", () => setLogOpen($("term").hidden));
+function term(text, kind) {
+  const box = $("term");
+  const line = document.createElement("div");
+  const t = document.createElement("span");
+  t.className = "t";
+  t.textContent = `[${((performance.now() - termStart) / 1000).toFixed(1).padStart(5)}s] `;
+  const body = document.createElement("span");
+  if (kind) body.className = kind;
+  body.textContent = text;
+  line.append(t, body);
+  box.append(line);
+  box.scrollTop = box.scrollHeight;
+  return body;
+}
+function termReset() {
+  $("term").replaceChildren();
+  termStart = performance.now();
+  weightsLine = null;
+  $("fold-log").hidden = false;
+}
+const meter = (fraction, width = 24) => {
+  const filled = Math.round(Math.min(Math.max(fraction, 0), 1) * width);
+  return `[${"#".repeat(filled)}${".".repeat(width - filled)}] ${String(Math.round(fraction * 100)).padStart(3)}%`;
+};
+
 function bar(fraction) {
   $("bar").hidden = fraction === null;
   if (fraction !== null) $("bar-fill").style.width = `${Math.round(fraction * 100)}%`;
@@ -684,18 +799,36 @@ async function fold() {
   $("fold").disabled = true;
   $("stop").hidden = false;
   bar(0);
+  termReset();
+  foldSay("Starting…", "run");
+  term("$ histofold-lite --model alphafold2_multimer --recycles 3 --seed 42");
+  term(`  ${built.name}  (${built.rows.toLocaleString()} MSA rows)`);
 
   try {
     folded = await foldAlignment({
       a3m: built.a3m,
       chainSequences: built.chainsJoined.split(":"),
       signal: controller.signal,
-      onStage: (line) => foldSay(`${line}…`, "ok"),
-      onProgress: ({ completed, total }) => {
-        if (Number.isFinite(completed) && Number.isFinite(total) && total > 0) bar(completed / total);
+      onStage: (line) => {
+        foldSay(`${line}…`, "run");
+        term(line);
+      },
+      onProgress: ({ completed, total, weights }) => {
+        if (!(Number.isFinite(completed) && Number.isFinite(total) && total > 0)) return;
+        bar(completed / total);
+        // The weights download is one line that fills in place, not a hundred.
+        if (weights) {
+          weightsLine ??= term("");
+          weightsLine.textContent = `  weights ${meter(completed / total)}`;
+        }
       },
       onRecycle: (pass, index) => {
-        foldSay(`Recycle ${index + 1} — pLDDT ${show1(pass?.confidence?.meanPlddt)}`, "ok");
+        const c = pass?.confidence ?? {};
+        foldSay(`Recycle ${index} — pLDDT ${show1(c.meanPlddt)}`, "run");
+        let line = `  recycle ${index}  pLDDT ${show1(c.meanPlddt)}`;
+        if (Number.isFinite(c.ptm)) line += `  pTM ${show3(c.ptm)}`;
+        if (Number.isFinite(c.iptm)) line += `  ipTM ${show3(c.iptm)}`;
+        term(line);
       },
     });
 
@@ -711,9 +844,15 @@ async function fold() {
       + (drawn ? "" : " The viewer did not load; the .pdb below is complete."),
       "ok",
     );
+    term(`done in ${((performance.now() - termStart) / 1000).toFixed(1)}s`, "ok");
   } catch (error) {
-    if (controller.signal.aborted) foldSay("Stopped.", "bad");
-    else foldSay(error?.message ?? String(error), "bad");
+    if (controller.signal.aborted) {
+      foldSay("Stopped.", "bad");
+      term("stopped", "bad");
+    } else {
+      foldSay(error?.message ?? String(error), "bad");
+      term(`error: ${error?.message ?? String(error)}`, "bad");
+    }
   } finally {
     bar(null);
     $("fold").disabled = false;
