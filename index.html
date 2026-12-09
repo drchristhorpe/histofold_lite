@@ -237,6 +237,10 @@
   .term .t { color: #857f9c; }
   .term .ok { color: #abedab; }
   .term .bad { color: #fbb3dc; }
+  /* The relax option sits beside Run prediction as a plain checkbox. */
+  .check { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 0 6px; font-weight: 500; font-size: 15px; cursor: pointer; }
+  .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .check .hint { font-size: 14px; }
   .bar { height: 6px; border-radius: 3px; background: var(--tint-2); overflow: hidden; margin-top: 16px; }
   .bar span { display: block; height: 100%; width: 0; background: var(--ink); transition: width .2s linear; }
   .viewer { min-height: 420px; overflow: hidden; border: 1px solid var(--line); border-radius: 5px; margin-bottom: 16px; background: var(--bg); }
@@ -361,6 +365,10 @@
     <div class="actions" style="margin-top:18px">
       <button id="fold" type="button">Run prediction</button>
       <button id="stop" type="button" class="ghost" hidden>Stop</button>
+      <label class="check" for="relax">
+        <input id="relax" type="checkbox">
+        Relax with Amber <span class="hint" id="relax-hint">&mdash; AlphaFold's relax, adds about a minute</span>
+      </label>
     </div>
     <div class="field" id="chains-fallback" hidden style="margin-top:14px">
       <label for="chains-out">Chains <span class="hint">&mdash; selected; copy with &#8984;C</span></label>
@@ -386,10 +394,11 @@
     <div id="viewer" class="viewer"></div>
     <div class="actions" style="margin-top:18px">
       <button id="dl-pdb" type="button" class="ghost">Download .pdb</button>
+      <button id="dl-unrelaxed" type="button" class="ghost" hidden>Download unrelaxed .pdb</button>
       <button id="dl-json" type="button" class="ghost">Download scores</button>
     </div>
     <p class="hint" style="margin-top:14px">
-      AlphaFold 2 multimer, 3 recycles, seed 42, no Amber relaxation. Weights
+      AlphaFold 2 multimer, 3 recycles, seed 42, <span id="relax-note">no Amber relaxation</span>. Weights
       are DeepMind's, fetched once by LocalFold and cached by the browser.
     </p>
   </div>
@@ -447,6 +456,7 @@
 import { buildAlignment } from "./src/splice.js";
 import { createAlleleIndex } from "./src/alleles.js";
 import { foldAlignment } from "./src/fold.js";
+import { relaxPdb, relaxIsThreaded } from "./src/relax.js";
 
 const $ = (id) => document.getElementById(id);
 const msg = $("msg");
@@ -574,6 +584,7 @@ async function build() {
   foldMsg.hidden = true;
   $("fold-log").hidden = true;
   folded = null;
+  relaxed = null;
 
   const peptide = $("peptide").value.trim();
 
@@ -644,6 +655,7 @@ $("edit").addEventListener("click", () => {
   clearSay();
   built = null;
   folded = null;
+  relaxed = null;
   $("build").disabled = false;
   $("edit").hidden = true;
   setUrl(null);
@@ -716,7 +728,13 @@ $("cp").addEventListener("click", async () => {
 
 // --- folding ---------------------------------------------------------------
 const foldMsg = $("fold-msg");
-let folded = null, running = null;
+let folded = null, relaxed = null, running = null;
+
+// Without cross-origin isolation the minimiser runs single-threaded, about 8x
+// slower, and the reader should know before ticking the box.
+if (!relaxIsThreaded()) {
+  $("relax-hint").textContent = "— AlphaFold's relax; single-threaded here, so several minutes";
+}
 
 // kind: "run" (grey, still going), "ok" (green, done) or "bad" (pink).
 function foldSay(text, kind) {
@@ -744,11 +762,48 @@ function term(text, kind) {
   if (kind) body.className = kind;
   body.textContent = text;
   line.append(t, body);
-  box.append(line);
+  // A running ticker stays the last line: new lines go in above it.
+  if (ticker !== null) box.insertBefore(line, ticker.line);
+  else box.append(line);
   box.scrollTop = box.scrollHeight;
   return body;
 }
+
+// --- a live line for work that reports nothing while it runs ---------------
+// The minimiser is one blocking call in the worker with no way to ask how far
+// it has got, so this says the one true thing: how long the current step has
+// been running. Every new log line restarts its clock.
+let ticker = null;
+const clock = (ms) => {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+function startTicker(label) {
+  stopTicker();
+  const body = term("");
+  const line = body.parentElement;
+  const started = performance.now();
+  let frame = 0;
+  const tick = () => {
+    const now = performance.now();
+    line.firstChild.textContent = `[${((now - termStart) / 1000).toFixed(1).padStart(5)}s] `;
+    body.textContent = `  ${"|/-\\"[frame++ % 4]} ${label}  ${clock(now - ticker.stepStart)}`;
+  };
+  ticker = { line, timer: setInterval(tick, 250), stepStart: started };
+  tick();
+}
+function tickerStep() {
+  if (ticker !== null) ticker.stepStart = performance.now();
+}
+function stopTicker() {
+  if (ticker === null) return;
+  clearInterval(ticker.timer);
+  ticker.line.remove();
+  ticker = null;
+}
+
 function termReset() {
+  stopTicker();
   $("term").replaceChildren();
   termStart = performance.now();
   weightsLine = null;
@@ -759,12 +814,27 @@ const meter = (fraction, width = 24) => {
   return `[${"#".repeat(filled)}${".".repeat(width - filled)}] ${String(Math.round(fraction * 100)).padStart(3)}%`;
 };
 
+// When a relax follows, the fold only fills the bar to barScale, so it never
+// reads as complete while the relax is still to run; the relax steps it on.
+let barScale = 1;
 function bar(fraction) {
   $("bar").hidden = fraction === null;
-  if (fraction !== null) $("bar-fill").style.width = `${Math.round(fraction * 100)}%`;
+  if (fraction !== null) $("bar-fill").style.width = `${Math.round(fraction * barScale * 100)}%`;
+}
+// The bar's fill as a fraction of the whole, and setting it so, unscaled.
+const barNow = () => (parseFloat($("bar-fill").style.width) || 0) / 100;
+function barAt(fraction) {
+  $("bar").hidden = false;
+  $("bar-fill").style.width = `${Math.round(fraction * 100)}%`;
 }
 const show1 = (value) => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "—");
 const show3 = (value) => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(3) : "—");
+
+// The relaxed model carries the hydrogens Amber needs; the viewer draws the
+// same heavy atoms as for the fold. The download keeps them.
+function withoutHydrogens(pdb) {
+  return pdb.split("\n").filter((line) => !(/^(ATOM|HETATM)/.test(line) && line.slice(76, 78).trim() === "H")).join("\n");
+}
 
 function draw(pdb) {
   // py2Dmol or nothing: the files are the deliverable and the picture is a
@@ -794,9 +864,11 @@ async function fold() {
   const controller = new AbortController();
   running = controller;
   folded = null;
+  relaxed = null;
   $("result").hidden = true;
   $("fold").disabled = true;
   $("stop").hidden = false;
+  barScale = $("relax").checked ? 0.7 : 1;
   bar(0);
   termReset();
   foldSay("Starting…", "run");
@@ -837,16 +909,61 @@ async function fold() {
     $("r-iptm").textContent = show3(confidence.iptm);
     $("r-recycles").textContent = String(folded.recycles.length);
     $("result").hidden = false;
-    const drawn = draw(folded.pdb);
+    $("relax-note").textContent = "no Amber relaxation";
+    $("dl-unrelaxed").hidden = true;
+    let drawn = draw(folded.pdb);
+    const summary = `pLDDT ${show1(confidence.meanPlddt)}, ipTM ${show3(confidence.iptm)}`;
+    term(`folded in ${((performance.now() - termStart) / 1000).toFixed(1)}s`);
+
+    // The unrelaxed structure is shown at once; relaxing replaces it when it
+    // finishes. A relax that fails or is stopped leaves the fold standing.
+    if ($("relax").checked) {
+      const relaxStart = performance.now();
+      foldSay(`Folded — ${summary}. Relaxing…`, "run");
+      startTicker("working");
+      try {
+        relaxed = await relaxPdb(folded.finalPdb, {
+          signal: controller.signal,
+          onStage: (line) => { term(line); tickerStep(); },
+          onLog: (line) => {
+            term(`  ${line}`);
+            tickerStep();
+            // No fraction to report, so the bar moves on what has happened:
+            // started minimising, then each outer iteration done (of up to 3).
+            if (line.startsWith("Minimizing")) barAt(Math.max(barNow(), 0.8));
+            if (line.startsWith("Iteration completed")) barAt(Math.min(barNow() + 0.05, 0.95));
+          },
+        });
+      } catch (error) {
+        stopTicker();
+        if (controller.signal.aborted) throw error;
+        foldSay(`Folded — ${summary}. ${error?.message ?? error} The unrelaxed structure is below.`, "bad");
+        term(`relax error: ${error?.message ?? String(error)}`, "bad");
+        return;
+      }
+      stopTicker();
+      barAt(1);
+      const seconds = (performance.now() - relaxStart) / 1000;
+      term(
+        `  relaxed: ${relaxed.outer_iterations} iteration${relaxed.outer_iterations === 1 ? "" : "s"}, `
+        + `${relaxed.remaining_violating_residues} residues still violating, `
+        + `heavy atoms moved ${relaxed.rmsd_A.toFixed(2)} \u00c5 RMS, ${seconds.toFixed(1)}s`,
+      );
+      drawn = draw(withoutHydrogens(relaxed.relaxed_pdb));
+      $("relax-note").textContent = `Amber relaxed (amber99sb, ${relaxed.remaining_violating_residues} `
+        + `residues still violating, ${relaxed.rmsd_A.toFixed(2)} \u00c5 heavy-atom shift)`;
+      $("dl-unrelaxed").hidden = false;
+    }
+
     foldSay(
-      `Folded — pLDDT ${show1(confidence.meanPlddt)}, ipTM ${show3(confidence.iptm)}.`
+      `${relaxed !== null ? "Folded and relaxed" : "Folded"} — ${summary}.`
       + (drawn ? "" : " The viewer did not load; the .pdb below is complete."),
       "ok",
     );
     term(`done in ${((performance.now() - termStart) / 1000).toFixed(1)}s`, "ok");
   } catch (error) {
     if (controller.signal.aborted) {
-      foldSay("Stopped.", "bad");
+      foldSay(folded !== null ? "Relaxation stopped. The unrelaxed structure is below." : "Stopped.", "bad");
       term("stopped", "bad");
     } else {
       foldSay(error?.message ?? String(error), "bad");
@@ -854,6 +971,7 @@ async function fold() {
     }
   } finally {
     bar(null);
+    barScale = 1;
     $("fold").disabled = false;
     $("stop").hidden = true;
     running = null;
@@ -872,6 +990,10 @@ function save(name, text, type) {
 $("fold").addEventListener("click", fold);
 $("stop").addEventListener("click", () => running?.abort());
 $("dl-pdb").addEventListener("click", () => {
+  if (relaxed !== null) save(`${built.name}_relaxed.pdb`, relaxed.relaxed_pdb, "chemical/x-pdb");
+  else if (folded !== null) save(`${built.name}.pdb`, folded.finalPdb, "chemical/x-pdb");
+});
+$("dl-unrelaxed").addEventListener("click", () => {
   if (folded !== null) save(`${built.name}.pdb`, folded.finalPdb, "chemical/x-pdb");
 });
 $("dl-json").addEventListener("click", () => {
