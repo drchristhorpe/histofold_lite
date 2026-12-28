@@ -1,0 +1,41 @@
+/* The peptide interactions widget (src/interactions-panel.js). It takes the page's
+   colour variables (--ink, --line, --tint, --panel...) and does not define them. */
+  .interactions-panel { display: flex; flex-direction: column; gap: 8px; min-height: 0; height: 100%; }
+  .interactions-panel [hidden] { display: none; }
+  .interactions-panel svg.chart { display: block; width: 100%; }
+  .interactions-panel svg.chart text { font-family: var(--sans, sans-serif); fill: var(--ink); }
+  .interactions-panel svg.chart .tick { font-size: 11px; fill: var(--soft); }
+  .interactions-panel svg.chart .label { font-size: 12px; }
+  .interactions-panel svg.chart .divider-solid { stroke: var(--field); stroke-width: 1; }
+  .interactions-panel svg.chart .empty { fill: var(--tint-2); }
+  .interactions-panel svg.chart .cell { cursor: pointer; }
+  .interactions-panel svg.chart .cell:hover { stroke: var(--soft); stroke-width: 1.5; }
+  .interactions-panel svg.chart .cell.selected { stroke: var(--ink); stroke-width: 2; }
+  .interactions-panel svg.chart .glyph { font-size: 11px; font-weight: 700; pointer-events: none; }
+  .interactions-panel svg.interactions { flex: none; height: auto; align-self: center; }
+  .interactions-panel .bonds-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 13px; color: var(--soft); }
+  .interactions-panel .bonds-bar label { margin: 0; font-size: 13px; font-weight: 400; }
+  .interactions-panel .bonds-bar select {
+    font: inherit; font-size: 13px; padding: 3px 8px; border: 1px solid var(--field); border-radius: 5px;
+    background: var(--panel); color: var(--ink);
+  }
+  .interactions-panel .field-note { margin: 0; min-height: 0; font-size: 13px; line-height: 18px; }
+  .interactions-panel .field-note:empty { display: none; }
+  .interactions-panel .bonds-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; line-height: 18px; color: var(--soft); }
+  .interactions-panel .bonds-legend .ramp { display: inline-flex; vertical-align: middle; margin: 0 4px; }
+  .interactions-panel .bonds-legend .ramp i { width: 11px; height: 10px; }
+  .interactions-panel .bond-table-wrap { flex: 1; min-height: 70px; overflow: auto; border: 1px solid var(--line); border-radius: 5px; }
+  .interactions-panel .pair-label { padding: 4px 8px; font-size: 12px; background: var(--tint); border-bottom: 1px solid var(--line); position: sticky; top: 0; }
+  .interactions-panel button.link { all: unset; cursor: pointer; text-decoration: underline; color: var(--ink); }
+  .interactions-panel table.bond-table { border-collapse: collapse; width: 100%; font-size: 11.5px; line-height: 16px; }
+  .interactions-panel .bond-table th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 500; color: var(--soft); padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  .interactions-panel .pair-label:not([hidden]) ~ table.bond-table th { top: 25px; }
+  .interactions-panel .bond-table td { padding: 2px 6px; border-bottom: 1px solid var(--tint-2); white-space: nowrap; }
+  .interactions-panel .bond-table .chip { display: inline-block; margin-right: 3px; padding: 0 5px; border-radius: 8px; background: var(--tint-2); }
+  .interactions-panel .bonds-actions { display: flex; gap: 8px; }
+  .interactions-panel .bonds-actions button { padding: 4px 14px; font-size: 13px; box-shadow: none; }
+  .interactions-panel .tooltip {
+    position: fixed; z-index: 20; display: none; max-width: 260px; padding: 6px 9px; pointer-events: none;
+    background: var(--ink); color: var(--bg); border-radius: 5px; font-size: 12px; line-height: 17px; box-shadow: var(--shadow);
+  }
+  .interactions-panel .tooltip .muted { opacity: .75; }

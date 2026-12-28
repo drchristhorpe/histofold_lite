@@ -98,7 +98,7 @@ export async function foldAlignment({ signal, onStage, onProgress, onRecycle } =
 
   say("Fetching AlphaFold 2 multimer weights (~73 MB, once)");
   for (let percent = 0; percent <= 100; percent += 4) {
-    onProgress?.({ completed: percent, total: 100, weights: true });
+    onProgress?.({ completed: percent * 768_000, total: 76_800_000, weights: true });
     await wait(60, signal);
   }
 
@@ -123,5 +123,6 @@ export async function foldAlignment({ signal, onStage, onProgress, onRecycle } =
     pdb,
     finalPdb: pdb,
     confidenceJson,
+    // No `contacts`: the multimer weights carry no distogram head, so neither does a real fold.
   };
 }

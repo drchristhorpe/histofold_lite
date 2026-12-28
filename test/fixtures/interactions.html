@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Interactions panel, on its own</title>
+<!-- Mounts the full-width interactions widget (src/interactions-panel.js) on the
+     saved fold, so it stays tested while it is not on the main page. -->
+<style>
+  :root { --ink:#1b1b1b; --soft:#555; --line:#ddd; --field:#bbb; --tint:#f4f4f4; --tint-2:#eee; --panel:#fff; --bg:#fff; --bad:#b00020; --shadow:0 2px 8px #0003; }
+  body { font: 14px system-ui, sans-serif; color: var(--ink); background: var(--bg); margin: 16px; }
+  #panel { width: 1000px; height: 700px; }
+</style>
+<div id="panel"></div>
+<script type="module">
+  import { mountInteractions } from "../../src/interactions-panel.js";
+  const panel = mountInteractions(document.getElementById("panel"));
+  const pdb = await (await fetch("../../testpage_data/hla_b_57_03__lsspvtksw.pdb")).text();
+  panel.setStructure(pdb);
+  await panel.load();
+  window.ready = true;
+</script>

@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test test/splice.test.js test/fold.test.js",
+    "test": "node --test test/splice.test.js test/fold.test.js test/frame.test.js test/viewer.test.js test/contacts.test.js test/interactions.test.js test/concerns.test.js",
     "test:page": "node --test test/page.test.mjs",
     "test:all": "node --test test/*.test.js test/*.test.mjs",
     "build:alleles": "python3 tools/build-allele-index.py",

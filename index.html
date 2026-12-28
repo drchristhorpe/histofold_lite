@@ -181,6 +181,27 @@
   dl.stats > div { border-top: 2px solid var(--line); padding-top: 8px; }
   dl.stats dt { font-size: 12px; line-height: 18px; text-transform: uppercase; letter-spacing: 1px; color: var(--soft); }
   dl.stats dd { margin: 2px 0 0; font-size: 22px; line-height: 30px; font-variant-numeric: tabular-nums; }
+  /* A bar for each recycle under a score, on the score's whole scale (so a small
+     gain looks small), the last one - the structure on show - in full ink. */
+  /* The dd is only as wide as the number, and the bars are as wide as the dd. */
+  dl.stats dd.reading { width: fit-content; }
+  .spark { position: relative; display: flex; align-items: stretch; gap: 3px; height: 28px; margin-top: 8px; }
+  /* A cell is the whole height of the graph, so a short bar is as easy to point at as a tall one. */
+  .spark .cell { flex: 1; position: relative; display: flex; align-items: flex-end; cursor: default; }
+  .spark .cell i { display: block; width: 100%; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--field); transition: background-color .12s ease; }
+  .spark .cell:last-child i { background: var(--ink); }
+  .spark .cell.none i { background: var(--tint-2); height: 2px; }
+  .spark .cell:hover i { background: var(--soft); }
+  .spark .cell:last-child:hover i { background: var(--accent-hover); }
+  .spark .cell::after {
+    content: attr(data-tip); display: none; position: absolute; top: calc(100% + 5px); left: 50%;
+    transform: translateX(-50%); z-index: 6; padding: 3px 8px; border-radius: 4px; pointer-events: none;
+    background: var(--ink); color: var(--bg); font-size: 12px; line-height: 18px; font-weight: 500;
+    white-space: nowrap; box-shadow: var(--shadow);
+  }
+  .spark .cell:first-child::after { left: 0; transform: none; }
+  .spark .cell:hover::after { display: block; }
+  .spark-note { margin: -12px 0 20px; font-size: 12px; line-height: 18px; color: var(--soft); }
   /* The three block widths, each under a bar in its chain's colour, so the
      numbers say which part of the complex they measure without being labelled. */
   dl.stats dd.chain-widths { display: flex; gap: 9px; }
@@ -243,10 +264,82 @@
   .check .hint { font-size: 14px; }
   .bar { height: 6px; border-radius: 3px; background: var(--tint-2); overflow: hidden; margin-top: 16px; }
   .bar span { display: block; height: 100%; width: 0; background: var(--ink); transition: width .2s linear; }
-  .viewer { min-height: 420px; overflow: hidden; border: 1px solid var(--line); border-radius: 5px; margin-bottom: 16px; background: var(--bg); }
+  /* The structure takes the left half in portrait (3 wide, 4 tall) and the
+     plots the right half, as tall as the structure and its tools together. */
+  .result-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin-bottom: 16px;
+    grid-template-areas: "viewer plots" "tools .";
+  }
+  .result-grid > * { min-width: 0; }
+  .viewer { grid-area: viewer; }
+  .viewer-tools { grid-area: tools; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  /* `contain: size` takes the plots out of the row's height, so the row is as tall
+     as the structure's window and the plots are stretched to exactly that. */
+  .plots { grid-area: plots; contain: size; overflow: hidden; }
+  @media (max-width: 760px) {
+    .result-grid { grid-template-columns: 1fr; grid-template-areas: "viewer" "tools" "plots"; }
+    .plots { height: 560px; }
+  }
+  .seg { display: inline-flex; border: 1px solid var(--field); border-radius: 5px; overflow: hidden; }
+  .seg button {
+    border: 0; border-radius: 0; box-shadow: none; padding: 5px 14px; font-size: 14px; line-height: 22px;
+    background: transparent; color: var(--ink);
+  }
+  .seg button + button { border-left: 1px solid var(--field); }
+  .seg button:hover:not(:disabled) { background: var(--tint-2); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  ul.key-list { display: flex; flex-wrap: nowrap; white-space: nowrap; gap: 4px 12px; list-style: none; margin: 0; padding: 0; font-size: 13px; line-height: 20px; color: var(--soft); }
+  /* AlphaFold's key: the four bands as equal columns, a bar of each colour under its name. */
+  ul.band-key { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; list-style: none; margin: 0; padding: 0; }
+  ul.band-key li { min-width: 0; text-align: center; font-size: 11px; line-height: 16px; color: var(--ink); white-space: nowrap; }
+  ul.band-key i { display: block; height: 5px; border-radius: 3px; margin-top: 4px; }
+  ul.key-list li { display: inline-flex; align-items: center; gap: 6px; }
+  ul.key-list i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .plots { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 5px; }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .tabs button {
+    flex: 1; border: 0; border-radius: 0; box-shadow: none; background: transparent; color: var(--soft);
+    padding: 10px 8px 9px; font-size: 14px; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tabs button:hover:not(:disabled) { background: var(--tint); }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+  .tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+  .pane { flex: 1; padding: 12px 12px 10px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  /* A chart takes the height the pane has left and fits itself into it. */
+  .pane > .plot { flex: 1; min-height: 0; display: flex; }
+  .pane[hidden] { display: none; }
+  .pane .check.small { margin: 0 0 0 4px; font-size: 14px; font-weight: 400; }
+  svg.chart { display: block; width: 100%; height: 100%; min-height: 0; }
+  svg.chart text { font-family: var(--sans); fill: var(--ink); }
+  svg.chart .tick { font-size: 11px; fill: var(--soft); }
+  svg.chart .label { font-size: 12px; }
+  svg.chart .grid { stroke: var(--line); stroke-width: 1; }
+  svg.chart .divider { stroke: var(--soft); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg.chart .frame { fill: none; stroke: var(--field); stroke-width: 1; }
+  svg.chart .bar { stroke: var(--field); stroke-width: 1; }
+  svg.chart .borders line { stroke: #000; stroke-opacity: 0.55; stroke-width: 1; }
+  svg.chart image.pixelated { image-rendering: pixelated; }
+  .pane .field-note { margin: 0; min-height: 0; font-size: 13px; line-height: 18px; }
+  .pane .field-note:empty { display: none; }
+  .concerns-wrap { flex: 1; min-height: 70px; overflow: auto; border: 1px solid var(--line); border-radius: 5px; }
+  table#concerns-table { border-collapse: collapse; width: 100%; font-size: 12px; line-height: 17px; }
+  #concerns-table th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 500; color: var(--soft); padding: 5px 7px; border-bottom: 1px solid var(--line); }
+  #concerns-table td { padding: 4px 7px; border-bottom: 1px solid var(--tint-2); vertical-align: top; }
+  #concerns-table td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  #concerns-table td.res { white-space: nowrap; font-weight: 500; }
+  #concerns-table .with { display: inline-block; margin: 0 8px 2px 0; white-space: nowrap; }
+  .tabs i.light { display: inline-block; width: 9px; height: 9px; margin-left: 6px; border-radius: 50%; vertical-align: 0; }
+  .tabs i.light.green { background: #2e9e4f; }
+  .tabs i.light.amber { background: #f0a30a; }
+  .tabs i.light.red { background: #d93025; }
+  #concerns-table i.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  #concerns-table .low { font-weight: 600; }
+  .viewer { position: relative; aspect-ratio: 3 / 4; width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); }
+  /* MolViewSpec's snapshot picker and play button: there is one scene. */
+  .viewer .msp-state-snapshot-viewport-controls { display: none; }
   .viewer:empty::after {
     content: "The structure appears here"; display: grid; place-items: center;
-    height: 420px; color: var(--soft); font-size: 14px;
+    height: 100%; color: var(--soft); font-size: 14px;
   }
 
   /* ---- footer ---- */
@@ -387,12 +480,52 @@
 
   <div class="panel" id="result" hidden>
     <dl class="stats">
-      <div><dt>pLDDT</dt><dd id="r-plddt">—</dd></div>
-      <div><dt>pTM</dt><dd id="r-ptm">—</dd></div>
-      <div><dt>ipTM</dt><dd id="r-iptm">—</dd></div>
+      <div><dt>pLDDT</dt><dd class="reading"><span id="r-plddt">—</span><div class="spark" id="r-plddt-bars"></div></dd></div>
+      <div><dt>pTM</dt><dd class="reading"><span id="r-ptm">—</span><div class="spark" id="r-ptm-bars"></div></dd></div>
+      <div><dt>ipTM</dt><dd class="reading"><span id="r-iptm">—</span><div class="spark" id="r-iptm-bars"></div></dd></div>
       <div><dt>Recycles</dt><dd id="r-recycles">—</dd></div>
     </dl>
-    <div id="viewer" class="viewer"></div>
+    <div class="result-grid">
+      <div id="viewer" class="viewer"></div>
+      <div class="viewer-tools">
+        <div class="seg" role="group" aria-label="Colour the structure by">
+          <button type="button" id="by-chain" aria-pressed="true">Chain</button>
+          <button type="button" id="by-plddt" aria-pressed="false">pLDDT</button>
+        </div>
+        <ul class="key-list" id="viewer-key" aria-label="Colour key"></ul>
+      </div>
+      <div class="plots">
+        <div class="tabs" role="tablist" aria-label="Prediction plots">
+          <button type="button" role="tab" id="tab-plddt" aria-controls="pane-plddt" aria-selected="true">pLDDT</button>
+          <button type="button" role="tab" id="tab-pae" aria-controls="pane-pae" aria-selected="false" tabindex="-1">PAE</button>
+          <button type="button" role="tab" id="tab-contacts" aria-controls="pane-contacts" aria-selected="false" tabindex="-1">Contact map</button>
+          <button type="button" role="tab" id="tab-concerns" aria-controls="pane-concerns" aria-selected="false" tabindex="-1">Concerns<i class="light" id="concerns-light" hidden></i></button>
+        </div>
+        <div class="pane" role="tabpanel" id="pane-plddt" aria-labelledby="tab-plddt">
+          <ul class="band-key" id="plddt-bands" aria-label="pLDDT bands"></ul>
+          <div id="plot-plddt" class="plot"></div>
+          <ul class="key-list" id="plddt-chains" aria-label="Chains"></ul>
+        </div>
+        <div class="pane" role="tabpanel" id="pane-pae" aria-labelledby="tab-pae" hidden>
+          <div id="plot-pae" class="plot"></div>
+          <label class="check small" for="pae-borders"><input id="pae-borders" type="checkbox" checked> Display chain borders</label>
+        </div>
+        <div class="pane" role="tabpanel" id="pane-contacts" aria-labelledby="tab-contacts" hidden>
+          <div id="plot-contacts" class="plot"></div>
+          <p class="field-note" id="contacts-note" hidden></p>
+        </div>
+        <div class="pane" role="tabpanel" id="pane-concerns" aria-labelledby="tab-concerns" hidden>
+          <p class="field-note" id="concerns-status" role="status"></p>
+          <div class="concerns-wrap" id="concerns-wrap" hidden>
+            <table id="concerns-table">
+              <thead><tr><th>Residue</th><th>Clashes</th><th>× average</th><th>pLDDT</th><th>Closest</th><th>Clashing with</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="field-note" id="concerns-method" hidden></p>
+        </div>
+      </div>
+    </div>
     <div class="actions" style="margin-top:18px">
       <button id="dl-pdb" type="button" class="ghost">Download .pdb</button>
       <button id="dl-unrelaxed" type="button" class="ghost" hidden>Download unrelaxed .pdb</button>
@@ -450,14 +583,18 @@
   </div>
 </footer>
 
-<!-- py2Dmol, vendored inside LocalFold. Not a module, and the page works
-     without it: a failed load costs the picture, not the fold or the files. -->
-<script src="./vendor/localfold/web/vendor/py2Dmol.full.min.js"></script>
 <script type="module">
 import { buildAlignment } from "./src/splice.js";
 import { createAlleleIndex } from "./src/alleles.js";
 import { foldAlignment } from "./src/fold.js";
 import { relaxPdb, relaxIsThreaded } from "./src/relax.js";
+import { alignToStandardFrame } from "./src/frame.js";
+import { showStructure, recolour, residuesOf, CHAIN_COLOURS } from "./src/viewer.js";
+import { drawPlddt, drawPae, drawContacts, plddtColour, PLDDT_BANDS } from "./src/charts.js";
+import { contactsFromPdb } from "./src/contacts.js";
+import { structureClashes } from "./src/contacts-engine.js";
+import { clashConcerns, rate } from "./src/concerns.js";
+import { oneLetter } from "./src/interactions.js";
 
 const $ = (id) => document.getElementById(id);
 const msg = $("msg");
@@ -885,6 +1022,26 @@ function barAt(fraction) {
   $("bar").hidden = false;
   $("bar-fill").style.width = `${Math.round(fraction * 100)}%`;
 }
+// One bar per recycle, each as a fraction of the metric's full scale. A pass
+// with no number for it (some builds report no pTM) leaves a stub, not a zero.
+function sparkBars(id, values, scale, label, digits) {
+  const box = $(id);
+  box.replaceChildren(...values.map((value, index) => {
+    const cell = document.createElement("span");
+    const bar = document.createElement("i");
+    cell.className = "cell";
+    const known = Number.isFinite(value);
+    if (known) bar.style.height = `${Math.max(0, Math.min(1, value / scale)) * 100}%`;
+    else cell.classList.add("none");
+    // Shown on rollover. The graph's own aria-label carries the same numbers.
+    cell.dataset.tip = `Recycle ${index}: ${known ? value.toFixed(digits) : "\u2014"}`;
+    cell.append(bar);
+    return cell;
+  }));
+  box.setAttribute("role", "img");
+  box.setAttribute("aria-label", `${label} by recycle: `
+    + values.map((v) => (Number.isFinite(v) ? v.toFixed(digits) : "none")).join(", "));
+}
 const show1 = (value) => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "—");
 const show3 = (value) => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(3) : "—");
 
@@ -894,25 +1051,207 @@ function withoutHydrogens(pdb) {
   return pdb.split("\n").filter((line) => !(/^(ATOM|HETATM)/.test(line) && line.slice(76, 78).trim() === "H")).join("\n");
 }
 
-function draw(pdb) {
-  // py2Dmol or nothing: the files are the deliverable and the picture is a
-  // convenience, so a viewer that did not load must not fail the fold.
-  const api = window.py2Dmol;
-  const container = $("viewer");
-  if (api === undefined || typeof api.show !== "function") return false;
+// --- the structure and the plots beside it ---------------------------------
+const CHAINS = [["MHC \u03b1 chain", CHAIN_COLOURS.A], ["\u03b22-microglobulin", CHAIN_COLOURS.B], ["Peptide", CHAIN_COLOURS.C]];
+let colouring = "chain";
+let confidenceNumbers = null; // pLDDT per residue, in the order the structure lists them
+
+function keyFor(list, items) {
+  list.replaceChildren(...items.map(([label, colour]) => {
+    const li = document.createElement("li");
+    const swatch = document.createElement("i");
+    swatch.style.background = colour;
+    li.append(swatch, label);
+    return li;
+  }));
+}
+// Under the structure there is room for the ranges alone.
+const shortBandKey = PLDDT_BANDS.map((band) => [band.range.replace(/ /g, ""), band.colour]);
+function setKey() {
+  keyFor($("viewer-key"), colouring === "plddt" ? shortBandKey : CHAINS);
+  $("by-chain").setAttribute("aria-pressed", String(colouring === "chain"));
+  $("by-plddt").setAttribute("aria-pressed", String(colouring === "plddt"));
+}
+async function setColouring(mode) {
+  if (mode === colouring) return;
+  colouring = mode;
+  setKey();
+  try { await recolour(colouring); } catch { /* the picture is a convenience */ }
+}
+$("by-chain").addEventListener("click", () => setColouring("chain"));
+$("by-plddt").addEventListener("click", () => setColouring("plddt"));
+setKey();
+
+// Tabs: arrows move between them, and only the selected panel is shown.
+const TABS = ["plddt", "pae", "contacts", "concerns"];
+function selectTab(name, focus = false) {
+  for (const tab of TABS) {
+    const on = tab === name;
+    $(`tab-${tab}`).setAttribute("aria-selected", String(on));
+    $(`tab-${tab}`).tabIndex = on ? 0 : -1;
+    $(`pane-${tab}`).hidden = !on;
+    if (on && focus) $(`tab-${tab}`).focus();
+  }
+}
+for (const tab of TABS) {
+  $(`tab-${tab}`).addEventListener("click", () => selectTab(tab));
+  $(`tab-${tab}`).addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (step !== undefined) {
+      e.preventDefault();
+      selectTab(TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length], true);
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      selectTab(e.key === "Home" ? TABS[0] : TABS.at(-1), true);
+    }
+  });
+}
+
+let paeMap = null;
+$("pae-borders").addEventListener("change", () => paeMap?.setBorders($("pae-borders").checked));
+
+/** Draw the plots for a finished fold, and reset the picture to colour by chain. */
+function showPlots(result, chainLengths) {
+  const { confidence } = result;
+  // The model's own contact probabilities where the weights give them; the
+  // multimer's do not, and then the map is read off the structure.
+  const contacts = result.contacts ?? contactsFromPdb(result.finalPdb);
+  const chainNames = CHAINS.map(([name]) => name);
+  const plddt = Array.from(confidence.plddt ?? []);
+  confidenceNumbers = plddt;
+  colouring = "chain";
+  setKey();
+  const chainColours = CHAINS.map(([, colour]) => colour);
+  drawPlddt($("plot-plddt"), { plddt, chainLengths, chainNames, chainColours });
+  $("plddt-bands").replaceChildren(...PLDDT_BANDS.map((band) => {
+    const li = document.createElement("li");
+    const bar = document.createElement("i");
+    bar.style.background = band.colour;
+    li.append(`${band.label} (${band.range.replace(/ /g, "")})`, bar);
+    return li;
+  }));
+  keyFor($("plddt-chains"), CHAINS);
+
+  const n = plddt.length;
+  const pae = confidence.predictedAlignedError;
+  if (pae?.length === n * n) {
+    paeMap = drawPae($("plot-pae"), { pae, n, chainLengths });
+    paeMap.setBorders($("pae-borders").checked);
+  } else {
+    paeMap = null;
+    $("plot-pae").replaceChildren();
+  }
+  $("tab-pae").disabled = paeMap === null;
+
+  const hasContacts = contacts?.n === n;
+  const note = $("contacts-note");
+  note.hidden = false;
+  note.textContent = !hasContacts ? "This fold gave no contact map."
+    : contacts.source === "structure"
+      ? "Read off the predicted structure. These weights have no distogram head, so there are no predicted contact probabilities."
+      : "The model's own contact probabilities (its distogram), from the last recycle.";
+  if (hasContacts) drawContacts($("plot-contacts"), { contacts, chainLengths });
+  else $("plot-contacts").replaceChildren();
+  selectTab("plddt");
+}
+
+// --- concerns: where there are more van der Waals clashes than usual -------
+// The engine is Python in a worker, so this starts as soon as there is a
+// structure and is not waited for: the fold is delivered either way, and the tab
+// fills in (and the residues are marked on the structure) when it is done. A new
+// structure - the Amber relax replaces the fold's - makes it stale, and it runs again.
+const CHAIN_SHORT = { A: "\u03b1", B: "\u03b22m", C: "pep" };
+let concernsRun = 0;
+
+function concernsStatus(text, bad = false) {
+  $("concerns-status").textContent = text;
+  $("concerns-status").style.color = bad ? "var(--bad)" : "";
+}
+
+function concernsReset() {
+  concernsRun += 1;
+  $("concerns-wrap").hidden = true;
+  $("concerns-method").hidden = true;
+  $("concerns-table").tBodies[0].replaceChildren();
+  $("concerns-light").hidden = true;
+  $("concerns-light").className = "light";
+  $("tab-concerns").title = "";
+  concernsStatus("");
+}
+
+/** pLDDT as a number with a dot in AlphaFold's band colour. */
+function plddtCell(value) {
+  const holder = document.createDocumentFragment();
+  if (!Number.isFinite(value)) { holder.append("\u2014"); return holder; }
+  const dot = document.createElement("i");
+  dot.className = "dot";
+  dot.style.background = plddtColour(value);
+  holder.append(dot, value.toFixed(0));
+  return holder;
+}
+
+async function findConcerns(pdb) {
+  const run = ++concernsRun;
+  term("  mapping interactions...");
+  concernsStatus("Looking for van der Waals clashes (the first time, this loads Python \u2013 a few seconds)\u2026");
   try {
-    container.replaceChildren();
-    api.show(container, pdb, {
-      width: container.clientWidth || 640,
-      height: 420,
-      box: false,
-      style: "richardson",
-      rendering: { sheet_flat: 0 },
-      play: true,
-    });
+    const { rows } = await structureClashes(pdb);
+    if (run !== concernsRun) return;
+    const known = new Map(residuesOf(pdb, confidenceNumbers ?? undefined).map((r) => [`${r.chain}${r.number}`, r.plddt]));
+    const found = clashConcerns(rows, (chain, number) => known.get(`${chain}${number}`));
+    const { flagged, pairs, clashing, average } = found;
+
+    const light = rate(found, known.size);
+    const meaning = { green: "few clashes for its size", amber: "some clashes", red: "many clashes, or atoms nearly on top of each other" }[light];
+    $("concerns-light").className = `light ${light}`;
+    $("concerns-light").hidden = false;
+    $("concerns-light").dataset.rating = light;
+    $("tab-concerns").title = `${light}: ${meaning}`;
+    $("tab-concerns").setAttribute("aria-label", `Concerns, rated ${light}: ${meaning}`);
+    term(`  interactions mapped: ${pairs} van der Waals clash${pairs === 1 ? "" : "es"}, ${flagged.length} residue${flagged.length === 1 ? "" : "s"} above average, rated ${light}`,
+      light === "red" ? "bad" : undefined);
+    concernsStatus(pairs === 0 ? "No van der Waals clashes."
+      : `${pairs} clashing atom pairs, each counted once and put to the less certain of its two residues (${clashing} residues, ${average.toFixed(1)} each on average). `
+        + (flagged.length === 0 ? "None has more than the average."
+          : `${flagged.length} ${flagged.length === 1 ? "has" : "have"} more, most clashes first.`));
+    $("concerns-table").tBodies[0].replaceChildren(...flagged.map((residue) => {
+      const tr = document.createElement("tr");
+      const text = (value, className) => Object.assign(document.createElement("td"), { textContent: value, className });
+      const confidence = document.createElement("td");
+      confidence.className = "n";
+      confidence.append(plddtCell(residue.plddt));
+      const withCell = document.createElement("td");
+      for (const partner of residue.partners) {
+        const chip = document.createElement("span");
+        chip.className = "with";
+        chip.append(`${CHAIN_SHORT[partner.chain] ?? partner.chain} ${oneLetter(partner.resname)}${partner.number}`
+          + `${partner.clashes > 1 ? ` \u00d7${partner.clashes}` : ""}`);
+        withCell.append(chip);
+      }
+      tr.append(
+        text(`${CHAIN_SHORT[residue.chain] ?? residue.chain} ${oneLetter(residue.resname)}${residue.number}`, "res"),
+        text(String(residue.clashes), "n"), text(`${residue.severity.toFixed(1)}\u00d7`, "n"), confidence, text(`${residue.closest.toFixed(2)} \u00c5`, "n"), withCell);
+      return tr;
+    }));
+    $("concerns-wrap").hidden = flagged.length === 0;
+    $("concerns-method").hidden = pairs === 0;
+    $("concerns-method").textContent = "Clashes are heavy-atom pairs closer than the sum of their van der Waals radii, as PDBe Arpeggio "
+      + "counts them. Close H-bonds and salt bridges are excused unless under 2.5 \u00c5. The Closest column is the shortest "
+      + "distance, since a mild overlap and a severe one count the same.";
+  } catch (error) {
+    if (run === concernsRun) concernsStatus(`Could not look for clashes: ${error?.message ?? error}`, true);
+  }
+}
+
+async function draw(pdb) {
+  // Mol* or nothing: the files are the deliverable and the picture is a
+  // convenience, so a viewer that did not load must not fail the fold.
+  try {
+    await showStructure($("viewer"), pdb, { colouring, plddt: confidenceNumbers ?? undefined });
     return true;
-  } catch {
-    container.replaceChildren();
+  } catch (error) {
+    $("viewer").replaceChildren();
+    term(`  viewer: ${error?.message ?? error}`, "bad");
     return false;
   }
 }
@@ -923,6 +1262,7 @@ async function fold() {
   running = controller;
   folded = null;
   relaxed = null;
+  concernsReset();
   $("result").hidden = true;
   $("fold").disabled = true;
   $("stop").hidden = false;
@@ -959,7 +1299,7 @@ async function fold() {
       },
       onRecycle: (pass, index) => {
         const c = pass?.confidence ?? {};
-        foldSay(`Recycle ${index} — pLDDT ${show1(c.meanPlddt)}`, "run");
+        foldSay(`Recycle ${index} complete — pLDDT ${show1(c.meanPlddt)}`, "run");
         let line = `  recycle ${index}  pLDDT ${show1(c.meanPlddt)}`;
         if (Number.isFinite(c.ptm)) line += `  pTM ${show3(c.ptm)}`;
         if (Number.isFinite(c.iptm)) line += `  ipTM ${show3(c.iptm)}`;
@@ -972,12 +1312,31 @@ async function fold() {
     $("r-ptm").textContent = show3(confidence.ptm);
     $("r-iptm").textContent = show3(confidence.iptm);
     $("r-recycles").textContent = String(folded.recycles.length);
+    const passes = folded.recycles.map((pass) => pass?.confidence ?? {});
+    sparkBars("r-plddt-bars", passes.map((c) => c.meanPlddt), 100, "pLDDT", 1);
+    sparkBars("r-ptm-bars", passes.map((c) => c.ptm), 1, "pTM", 3);
+    sparkBars("r-iptm-bars", passes.map((c) => c.iptm), 1, "ipTM", 3);
     $("result").hidden = false;
+    showPlots(folded, built.chainsJoined.split(":").map((chain) => chain.length));
     $("relax-note").textContent = "no Amber relaxation";
     $("dl-unrelaxed").hidden = true;
-    let drawn = draw(folded.pdb);
     const summary = `pLDDT ${show1(confidence.meanPlddt)}, ipTM ${show3(confidence.iptm)}`;
     term(`folded in ${((performance.now() - termStart) / 1000).toFixed(1)}s`);
+
+    // Only the final recycle is kept: it is moved into 1hhk's frame, and it is
+    // what is shown, downloaded and relaxed. The earlier recycles stay in the
+    // log as scores. A structure that cannot be matched to 1hhk is still
+    // delivered, in AlphaFold's own frame, and the log says so.
+    try {
+      const framed = await alignToStandardFrame(folded.finalPdb);
+      folded.finalPdb = framed.pdb;
+      term(`  aligned to 1hhk: ${framed.rmsd.toFixed(2)} \u00c5 over ${framed.kept} of ${framed.pairs} antigen-binding C\u03b1`);
+    } catch (error) {
+      term(`  not aligned to 1hhk: ${error?.message ?? error}`, "bad");
+    }
+    concernsReset();
+    findConcerns(folded.finalPdb);
+    let drawn = await draw(folded.finalPdb);
 
     // The unrelaxed structure is shown at once; relaxing replaces it when it
     // finishes. A relax that fails or is stopped leaves the fold standing.
@@ -1013,7 +1372,9 @@ async function fold() {
         + `${relaxed.remaining_violating_residues} residues still violating, `
         + `heavy atoms moved ${relaxed.rmsd_A.toFixed(2)} \u00c5 RMS, ${seconds.toFixed(1)}s`,
       );
-      drawn = draw(withoutHydrogens(relaxed.relaxed_pdb));
+      concernsReset();
+      findConcerns(withoutHydrogens(relaxed.relaxed_pdb));
+      drawn = await draw(withoutHydrogens(relaxed.relaxed_pdb));
       $("relax-note").textContent = `Amber relaxed (amber99sb, ${relaxed.remaining_violating_residues} `
         + `residues still violating, ${relaxed.rmsd_A.toFixed(2)} \u00c5 heavy-atom shift)`;
       $("dl-unrelaxed").hidden = false;

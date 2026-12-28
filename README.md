@@ -62,6 +62,15 @@ your own GPU through LocalFold. Two things to know:
 - **WebGPU is the fast path**, and the page falls back to LocalFold's WebGL2
   driver where there is none. Chrome or Edge 113+, or Safari 18+.
 
+**Only the final recycle is kept, in 1hhk's frame.** The fold's last recycle is
+fitted onto 1hhk by [histo-aligner](https://github.com/drchristhorpe/histo_aligner)'s
+method (`src/frame.js`, with the aligner vendored in `vendor/histo-aligner`):
+the MHC chain is aligned to 1hhk by sequence, then its alpha-carbons at the
+antigen-binding framework residues are fitted. That structure is what is shown,
+downloaded and relaxed, so predictions can be laid over one another. The log
+gives the fit; if a structure cannot be matched it is delivered in AlphaFold's
+own frame and the log says so.
+
 You can still fold elsewhere: **Download .a3m** and **Copy chains** are what
 [localfold.org](https://localfold.org) needs, and the page says how.
 

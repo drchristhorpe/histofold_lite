@@ -122,6 +122,16 @@ function moduleUrl(which) {
   return new URL(MODULES[which], import.meta.url).href;
 }
 
+function contactsOf(results, prediction) {
+  const probabilities = prediction.final?.contactProbs ?? prediction.recycles.at(-1)?.contactProbs;
+  if (probabilities === undefined) return undefined;
+  try {
+    return results.contactMapFor(probabilities, undefined);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Fold a spliced alignment.
  *
@@ -137,7 +147,8 @@ function moduleUrl(which) {
  * @param {(progress: {completed: number, total: number, weights?: boolean}) => void} [input.onProgress]
  *   recycle progress, or with `weights` set, bytes of the weights download
  * @param {(pass: object, index: number) => void} [input.onRecycle]
- * @returns {Promise<{recycles: object[], final: object, pdb: string, confidence: object}>}
+ * @returns {Promise<{recycles: object[], final: object, pdb: string, confidence: object,
+ *   contacts?: {data: Uint8Array, n: number}}>}
  */
 export async function foldAlignment({
   a3m, chainSequences, settings, signal, onStage, onProgress, onRecycle,
@@ -217,5 +228,11 @@ export async function foldAlignment({
       query, prediction.final.structure, prediction.final.confidence.plddt, options.chainLengths,
     ),
     confidenceJson: results.confidenceJson(query, prediction.final.confidence),
+    // The distogram's contact probabilities for the last pass, as LocalFold's
+    // own page draws them. 🔴 ABSENT FOR EVERY MULTIMER FOLD SO FAR: the pinned
+    // multimer bundle has no `distogramHead` section (its manifest names none),
+    // so `weights.distogram` is undefined and the driver is never asked for
+    // contacts. The page reads a map off the structure instead (src/contacts.js).
+    contacts: contactsOf(results, prediction),
   };
 }

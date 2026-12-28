@@ -19,6 +19,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TYPES = {
   ".html": "text/html", ".js": "text/javascript",
   ".json": "application/json", ".a3m": "text/plain",
+  // Pyodide's loader is a module (.mjs), and a browser refuses a module, or
+  // streams a .wasm, that is not served as one.
+  ".mjs": "text/javascript", ".wasm": "application/wasm", ".css": "text/css",
+  ".py": "text/plain", ".pdb": "text/plain", ".zip": "application/zip",
 };
 
 let server, browser, page, origin;
@@ -41,7 +45,11 @@ before(async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${server.address().port}`;
 
-  browser = await chromium.launch();
+  // Mol* draws with WebGL, which headless Chromium has only through its software
+  // renderer.
+  browser = await chromium.launch({
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+  });
   page = await browser.newPage();
   page.on("pageerror", (error) => {
     // LocalFold prefetches every weight shard, and with the network blocked the
@@ -342,16 +350,6 @@ describe("choosing an allele from the keyboard", () => {
 });
 
 describe("the fold wiring", () => {
-  test("the bundled py2Dmol viewer loads from the submodule path", async () => {
-    await load();
-    // A wrong vendor path costs the picture silently, and the fold would still
-    // look like it worked. Assert the global the viewer is reached through.
-    const api = await page.evaluate(() => typeof window.py2Dmol);
-    assert.equal(api, "object", "vendor/localfold/web/vendor/py2Dmol.full.min.js should define py2Dmol");
-    const shows = await page.evaluate(() => typeof window.py2Dmol?.show);
-    assert.equal(shows, "function");
-  });
-
   test("Fold is offered only once an alignment exists", async () => {
     await load();
     assert.ok(await page.isHidden("#fold"), "no Fold button before a splice");
@@ -404,6 +402,290 @@ describe("the fold wiring", () => {
     await page.waitForSelector("#out:not([hidden])");
     assert.ok(await page.isHidden("#result"),
       "a result from the previous alignment must not sit under the new one");
+  });
+});
+
+describe("the replayed fold", () => {
+  test("is shown, logged and downloaded in 1hhk's frame, as the final recycle only", async () => {
+    await page.goto(`${origin}/testpage.html?speed=0`, { waitUntil: "load" });
+    await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 });
+    await page.fill("#allele", "B*57:03");
+    await page.fill("#peptide", "LSSPVTKSW");
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+    await page.click("#fold");
+    await page.waitForSelector("#fold-msg.ok", { timeout: 30_000 });
+
+    assert.match(await page.textContent("#term"), /aligned to 1hhk: 0\.\d\d \u00c5 over \d+ of \d+/);
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#dl-pdb")]);
+    const pdb = await readFile(await download.path(), "utf8");
+    assert.equal(pdb.includes("MODEL"), false, "one structure, not a run of recycles");
+    // 1hhk's first residue sits near (-60.7, 45.9, 75.5); AlphaFold's own frame has it at (-21, 0, 1).
+    const first = pdb.split("\n").find((l) => l.startsWith("ATOM"));
+    assert.ok(Math.abs(Number(first.slice(30, 38)) + 60.6) < 5, first);
+
+    // The picture is Mol*, and it is of that one structure.
+    await page.waitForSelector("#viewer canvas", { timeout: 30_000 });
+    assert.equal(await page.locator("#viewer .msp-plugin").count(), 1);
+    assert.equal(await page.locator("script[src*='py2Dmol']").count(), 0);
+
+    // Each score has a bar per recycle, the last being the one on show.
+    for (const [id, shown] of [["plddt", "#r-plddt"], ["ptm", "#r-ptm"], ["iptm", "#r-iptm"]]) {
+      const heights = await page.$$eval(`#r-${id}-bars .cell i`, (bars) => bars.map((b) => parseFloat(b.style.height)));
+      assert.equal(heights.length, 4, `${id}: one bar for each of 4 recycles`);
+      assert.deepEqual(heights, [...heights].sort((a, b) => a - b), `${id}: the replay improves each recycle`);
+      assert.ok(heights[3] > heights[0]);
+      const label = await page.getAttribute(`#r-${id}-bars`, "aria-label");
+      assert.ok(label.endsWith(`, ${(await page.textContent(shown)).trim()}`), label);
+    }
+  });
+});
+
+describe("the structure and plots beside it", () => {
+  async function replay() {
+    await page.goto(`${origin}/testpage.html?speed=0`, { waitUntil: "load" });
+    await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 });
+    await page.fill("#allele", "B*57:03");
+    await page.fill("#peptide", "LSSPVTKSW");
+    await page.click("#build");
+    await page.waitForSelector("#out:not([hidden])");
+    await page.click("#fold");
+    await page.waitForSelector("#fold-msg.ok", { timeout: 30_000 });
+    await page.waitForSelector("#viewer canvas", { timeout: 30_000 });
+  }
+
+  test("the structure is half the panel, in portrait 3:4, with the plots beside it", async () => {
+    await page.setViewportSize({ width: 1100, height: 1000 });
+    await replay();
+    const viewer = await page.locator("#viewer").boundingBox();
+    const plots = await page.locator(".plots").boundingBox();
+    const panel = await page.locator(".result-grid").boundingBox();
+    assert.ok(Math.abs(viewer.width / panel.width - 0.5) < 0.03, `viewer is ${viewer.width / panel.width} of the panel`);
+    assert.ok(Math.abs(viewer.height / viewer.width - 4 / 3) < 0.02, `${viewer.width} x ${viewer.height}`);
+    assert.ok(plots.x > viewer.x + viewer.width, "the plots are to the right");
+    assert.ok(Math.abs(plots.y - viewer.y) < 2);
+  });
+
+  test("colouring switches between chain and pLDDT, and the key follows", async () => {
+    await replay();
+    assert.equal(await page.getAttribute("#by-chain", "aria-pressed"), "true");
+    assert.match(await page.textContent("#viewer-key"), /MHC.*microglobulin.*Peptide/s);
+
+    await page.click("#by-plddt");
+    assert.equal(await page.getAttribute("#by-plddt", "aria-pressed"), "true");
+    assert.equal(await page.getAttribute("#by-chain", "aria-pressed"), "false");
+    assert.match(await page.textContent("#viewer-key"), />90.*70–90.*50–70.*<50/s);
+    await page.waitForSelector("#viewer canvas");
+    assert.equal(await page.locator("#viewer .msp-plugin").count(), 1, "still one viewer");
+
+    await page.click("#by-chain");
+    assert.match(await page.textContent("#viewer-key"), /Peptide/);
+  });
+
+  test("rolling over a recycle's bar names its value", async () => {
+    await replay();
+    const tip = (id, index) => page.$eval(`#r-${id}-bars .cell:nth-child(${index})`,
+      (cell) => ({ text: cell.dataset.tip, shown: getComputedStyle(cell, "::after").display }));
+    assert.equal((await tip("plddt", 2)).shown, "none", "nothing until it is pointed at");
+    for (const [id, shown, digits] of [["plddt", "#r-plddt", 1], ["ptm", "#r-ptm", 3], ["iptm", "#r-iptm", 3]]) {
+      await page.hover(`#r-${id}-bars .cell:nth-child(2)`);
+      const second = await tip(id, 2);
+      assert.equal(second.shown, "block");
+      assert.match(second.text, new RegExp(`^Recycle 1: \\d+\\.\\d{${digits}}$`));
+      await page.hover(`#r-${id}-bars .cell:nth-child(4)`);
+      assert.equal((await tip(id, 4)).text, `Recycle 3: ${(await page.textContent(shown)).trim()}`,
+        "the last bar is the number above it");
+    }
+    await page.mouse.move(0, 0);
+    assert.equal((await tip("plddt", 4)).shown, "none");
+  });
+
+  test("the plots are exactly as tall as the structure, on every tab", async () => {
+    await page.setViewportSize({ width: 1100, height: 1000 });
+    await replay();
+    await page.waitForSelector("#concerns-table tbody tr", { state: "attached", timeout: 60_000 });
+    for (const tab of ["plddt", "pae", "contacts", "concerns"]) {
+      await page.click(`#tab-${tab}`);
+      const viewer = await page.locator("#viewer").boundingBox();
+      const plots = await page.locator(".plots").boundingBox();
+      assert.ok(Math.abs(plots.height - viewer.height) < 1.5, `${tab}: ${plots.height} against ${viewer.height}`);
+      assert.ok(Math.abs(plots.y - viewer.y) < 1.5);
+      // ...and what is drawn fits inside, rather than being cut off.
+      const pane = await page.locator(`#pane-${tab}`).boundingBox();
+      if (tab === "concerns") {
+        const table = await page.locator(".concerns-wrap").boundingBox();
+        assert.ok(table.y + table.height <= pane.y + pane.height + 1, "the table stays inside the pane");
+        continue;
+      }
+      const drawn = await page.locator(`#plot-${tab} svg`).boundingBox();
+      assert.ok(drawn.y + drawn.height <= pane.y + pane.height + 1, `${tab} chart is inside its pane`);
+    }
+  });
+
+  test("the pLDDT bars run together, with no gaps between residues", async () => {
+    await replay();
+    const bars = await page.$$eval("#plot-plddt svg rect[fill^='#']", (rects) =>
+      rects.filter((r) => r.querySelector("title")).map((r) => [+r.getAttribute("x"), +r.getAttribute("width")]));
+    assert.equal(bars.length, 382);
+    for (let i = 1; i < bars.length; i += 1) {
+      assert.ok(bars[i][0] <= bars[i - 1][0] + bars[i - 1][1] + 1e-6, `gap before residue ${i + 1}`);
+    }
+  });
+
+  test("the Concerns tab lists the residues with more vdW clashes than average, with their pLDDT", async () => {
+    await replay();
+    await page.click("#tab-concerns");
+    await page.waitForSelector("#concerns-table tbody tr", { timeout: 60_000 });
+    assert.match(await page.textContent("#concerns-status"),
+      /^\d+ clashing atom pairs, each counted once and put to the less certain of its two residues \(\d+ residues, \d+\.\d each on average\)\. \d+ ha(s|ve) more, most clashes first\./);
+    const rows = await page.$$eval("#concerns-table tbody tr", (trs) => trs.map((tr) => [...tr.cells].map((td) => td.textContent)));
+    assert.ok(rows.length >= 1);
+    assert.equal((await page.textContent("#tab-concerns")).trim(), "Concerns", "no count in the label");
+    const light = await page.getAttribute("#concerns-light", "data-rating");
+    assert.ok(["green", "amber", "red"].includes(light), "a traffic light sits beside it");
+    assert.ok(await page.isVisible("#concerns-light"));
+    assert.match(await page.textContent("#term"), /mapping interactions\.\.\.[\s\S]*interactions mapped: \d+ van der Waals clashes?/);
+    for (const [residue, clashes, times, plddt, closest, partners] of rows) {
+      assert.match(times, /^\d+\.\d\u00d7$/);
+      assert.ok(Number.parseFloat(times) > 1, "flagged means above average");
+      assert.match(residue, /^(\u03b1|\u03b22m|pep) [A-Z]\d+$/);
+      assert.ok(Number(clashes) >= 1);
+      assert.match(plddt, /^\d+$/, "every flagged position has a pLDDT");
+      assert.match(closest, /^\d\.\d\d \u00c5$/);
+      assert.match(partners, /^((\u03b1|\u03b22m|pep) [A-Z]\d+( \u00d7\d+)?)+$/, "partners are named, without a pLDDT");
+    }
+    const counts = rows.map((r) => Number(r[1]));
+    assert.deepEqual(counts, [...counts].sort((x, y) => y - x), "most clashes first");
+    assert.ok(await page.isVisible("#concerns-method"));
+  });
+
+  test("the full Interactions widget still works on its own, for a full-width panel", async () => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await page.goto(`${origin}/test/fixtures/interactions.html`);
+    await page.waitForFunction(() => window.ready === true, null, { timeout: 90_000 });
+    await page.waitForSelector(".interactions-panel svg rect.cell", { timeout: 60_000 });
+
+    assert.match(await page.textContent(".bonds-status"), /^[\d,]+ interactions; 9 of 9 peptide residues in contact; \d+ H-bonds?\./);
+    const rowLabels = await page.$$eval(".interactions-panel svg text.tick:not([transform])", (t) => t.map((x) => x.textContent));
+    assert.deepEqual(rowLabels, ["P1 L", "P2 S", "P3 S", "P4 P", "P5 V", "P6 T", "P7 K", "P8 S", "P9 W"]);
+    const options = await page.$$eval(".bond-filter option", (o) => o.map((x) => x.value));
+    assert.equal(options[0], "__all__");
+    assert.ok(options.includes("hydrophobic") && options.includes("proximal"), options.join());
+
+    // Filtering narrows the map and the table.
+    const tableRows = () => page.locator(".bond-table tbody tr").count();
+    const cells = () => page.locator(".interactions-panel rect.cell").count();
+    const [allRows, allCells] = [await tableRows(), await cells()];
+    await page.selectOption(".bond-filter", "hydrophobic");
+    const types = await page.$$eval(".bond-table tbody tr td:last-child", (tds) => tds.map((td) => td.textContent));
+    assert.ok(types.length > 0 && types.length < allRows);
+    assert.ok(types.every((text) => text.includes("hydrophobic")));
+    assert.ok(await cells() < allCells);
+    await page.selectOption(".bond-filter", "__all__");
+    assert.equal(await tableRows(), allRows);
+
+    // A cell lists its pair's atoms, and clicking clear brings them all back.
+    await page.locator(".interactions-panel rect.cell").nth(3).click();
+    const pair = await tableRows();
+    assert.ok(pair >= 1 && pair < allRows);
+    assert.ok(await page.isVisible(".pair-label"));
+    assert.match(await page.textContent(".pair-text"), /^[A-Z]\d+ \u2192 (MHC )?[\u03b1\u03b22m]+ [A-Z]\d+: \d+ rows?$/);
+    await page.click(".pair-clear");
+    assert.equal(await tableRows(), allRows);
+
+    // Hovering names the pair; the rows download.
+    await page.locator(".interactions-panel rect.cell").first().hover();
+    assert.match(await page.textContent(".interactions-panel .tooltip"), /\u2192.*interaction.*closest [\d.]+ \u00c5/s);
+    const [csv] = await Promise.all([page.waitForEvent("download"), page.click(".dl-csv")]);
+    assert.match(csv.suggestedFilename(), /_peptide_interactions\.csv$/);
+    const text = await readFile(await csv.path(), "utf8");
+    assert.ok(text.startsWith("type,from_chain,from_residue,from_atom,from_aa,to_chain,"));
+    const [json] = await Promise.all([page.waitForEvent("download"), page.click(".dl-json")]);
+    const rows = JSON.parse(await readFile(await json.path(), "utf8"));
+    assert.ok(Array.isArray(rows) && rows[0].from_chain === "C");
+  });
+
+  test("recolouring leaves the view where the reader put it", async () => {
+    await replay();
+    const canvas = await page.locator("#viewer canvas").first().boundingBox();
+    const camera = () => page.evaluate(async () => (await import("/src/viewer.js")).cameraState());
+    const initial = await camera();
+    // Turn the structure by hand, as a reader would.
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + canvas.width / 2 + 120, canvas.y + canvas.height / 2 + 60, { steps: 8 });
+    await page.mouse.up();
+    // The software renderer is slow to draw, and the camera moves with the frames.
+    await page.waitForFunction(async (before) => {
+      const { cameraState } = await import("/src/viewer.js");
+      return cameraState().position.some((value, at) => Math.abs(value - before[at]) > 1e-3);
+    }, initial.position, { timeout: 15_000 });
+    const turned = await camera();
+
+    await page.click("#by-plddt");
+    await page.waitForTimeout(1500);
+    const after = await camera();
+    for (const key of ["position", "target", "up"]) {
+      after[key].forEach((value, at) => assert.ok(Math.abs(value - turned[key][at]) < 1e-3, `${key}[${at}] moved`));
+    }
+    assert.ok(Math.abs(after.radius - turned.radius) < 1e-3);
+  });
+
+  test("the keys sit on one line, and the pLDDT plot has bands above and chains below", async () => {
+    await page.setViewportSize({ width: 1100, height: 1000 });
+    await replay();
+    const oneLine = (selector) => page.$$eval(`${selector} li`, (items) => new Set(items.map((li) => li.offsetTop)).size === 1);
+    assert.ok(await oneLine("#viewer-key"), "chain key");
+    await page.click("#by-plddt");
+    assert.ok(await oneLine("#viewer-key"), "pLDDT key under the structure");
+    const box = (selector) => page.locator(selector).boundingBox();
+    const [bands, plot, chains, pane] = await Promise.all(
+      ["#plddt-bands", "#plot-plddt", "#plddt-chains", "#pane-plddt"].map(box));
+    assert.ok(await oneLine("#plddt-bands") && await oneLine("#plddt-chains"));
+    assert.ok(bands.y + bands.height <= plot.y + 1, "bands above the plot");
+    assert.ok(chains.y >= plot.y + plot.height - 1, "chains below it");
+    assert.ok(bands.x + bands.width <= pane.x + pane.width + 1, "and the bands fit the pane");
+  });
+
+  test("tabs show one plot at a time and answer the arrow keys", async () => {
+    await replay();
+    const shown = () => page.$$eval("[role=tabpanel]:not([hidden])", (panes) => panes.map((p) => p.id));
+    assert.deepEqual(await shown(), ["pane-plddt"]);
+    assert.equal(await page.locator("#plot-plddt svg rect").count() > 380, true, "a bar for every residue");
+
+    await page.focus("#tab-plddt");
+    await page.keyboard.press("ArrowRight");
+    assert.deepEqual(await shown(), ["pane-pae"]);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "tab-pae");
+    await page.keyboard.press("ArrowRight");
+    assert.deepEqual(await shown(), ["pane-contacts"]);
+    await page.keyboard.press("ArrowRight");
+    assert.deepEqual(await shown(), ["pane-concerns"]);
+    await page.keyboard.press("ArrowRight");
+    assert.deepEqual(await shown(), ["pane-plddt"], "it wraps");
+    await page.keyboard.press("End");
+    assert.deepEqual(await shown(), ["pane-concerns"]);
+  });
+
+  test("the PAE has a drawn colour bar, and its chain borders can be switched off", async () => {
+    await replay();
+    await page.click("#tab-pae");
+    const fill = await page.$eval("#plot-pae rect.bar", (rect) => getComputedStyle(rect).fill);
+    assert.match(fill, /^url\(/, "the bar is the gradient, not an empty box");
+    assert.equal(await page.locator("#plot-pae .borders line").count(), 4, "two chain boundaries, across and down");
+    assert.ok(await page.isVisible("#plot-pae .borders"));
+    await page.uncheck("#pae-borders");
+    assert.ok(await page.isHidden("#plot-pae .borders"));
+    await page.check("#pae-borders");
+    assert.ok(await page.isVisible("#plot-pae .borders"));
+  });
+
+  test("with no distogram, the contact map is read off the structure and says so", async () => {
+    await replay();
+    await page.click("#tab-contacts");
+    assert.equal(await page.locator("#plot-contacts image").count(), 1);
+    assert.match(await page.textContent("#contacts-note"), /Read off the predicted structure.*no distogram head/);
+    assert.match(await page.textContent("#plot-contacts svg"), /C\u03b2 atoms within 8 \u00c5 in the predicted structure/);
   });
 });
 
