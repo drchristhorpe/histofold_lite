@@ -315,7 +315,8 @@
           </select>
           <span class="star" aria-hidden="true">*</span>
           <input id="allele" class="mono" type="text" autocomplete="off" spellcheck="false"
-                 placeholder="02:01" aria-describedby="allele-status">
+                 placeholder="02:01" aria-describedby="allele-status" role="combobox"
+                 aria-autocomplete="list" aria-controls="ac" aria-expanded="false">
         </div>
         <ul class="ac" id="ac" role="listbox" aria-label="Matching alleles"></ul>
         <p id="allele-status" class="field-note" aria-live="polite"></p>
@@ -517,15 +518,55 @@ function alleleQuery() {
 }
 
 const ac = $("ac");
-function closeAc() { ac.replaceChildren(); }
+// The row the arrow keys are on, or -1 while the reader is still just typing.
+let active = -1;
+
+function closeAc() {
+  ac.replaceChildren();
+  active = -1;
+  $("allele").setAttribute("aria-expanded", "false");
+  $("allele").removeAttribute("aria-activedescendant");
+}
+
+function pick(hit) {
+  const [locus, number] = hit.name.replace(/^HLA-/, "").split("*");
+  $("locus").value = locus;
+  $("allele").value = number;
+  chosen = hit.slug;
+  closeAc();
+  reopenSetup();
+}
+
+// Moves the highlight one row up or down, wrapping, past the unresolved
+// alleles: they are listed to be seen, not chosen.
+function move(step) {
+  const rows = [...ac.children];
+  const open = rows.filter((li) => li.getAttribute("aria-disabled") !== "true");
+  if (open.length === 0) return;
+  const at = open.indexOf(rows[active]);
+  const next = open[at === -1
+    ? (step > 0 ? 0 : open.length - 1)
+    : (at + step + open.length) % open.length];
+  active = rows.indexOf(next);
+  for (const li of rows) {
+    const on = li === next;
+    if (on) li.setAttribute("data-on", "1");
+    else li.removeAttribute("data-on");
+    li.setAttribute("aria-selected", String(on));
+  }
+  $("allele").setAttribute("aria-activedescendant", next.id);
+  next.scrollIntoView({ block: "nearest" });
+}
 
 function suggest() {
   chosen = null;
+  closeAc();
   if (index === null) return;
-  if ($("allele").value.trim() === "") { closeAc(); return; }
-  const hits = index.search(alleleQuery(), 8);
-  ac.replaceChildren(...hits.map((hit) => {
+  if ($("allele").value.trim() === "") return;
+  const hits = index.search(alleleQuery(), Infinity);
+  ac.replaceChildren(...hits.map((hit, i) => {
     const li = document.createElement("li");
+    li.id = `ac-${i}`;
     li.textContent = hit.name;
     li.setAttribute("role", "option");
     if (!hit.foldable) {
@@ -535,17 +576,18 @@ function suggest() {
       why.textContent = "not resolved by IPD";
       li.append(why);
     } else {
+      li.hit = hit;
       li.addEventListener("mousedown", (e) => {
         e.preventDefault();
-        const [locus, number] = hit.name.replace(/^HLA-/, "").split("*");
-        $("locus").value = locus;
-        $("allele").value = number;
-        chosen = hit.slug;
-        closeAc();
+        pick(hit);
       });
     }
     return li;
   }));
+  // The box keeps its scroll position when its rows are swapped, and a new list
+  // is read from the top.
+  ac.scrollTop = 0;
+  $("allele").setAttribute("aria-expanded", String(hits.length > 0));
 }
 
 $("allele").addEventListener("input", suggest);
@@ -670,7 +712,22 @@ function reopenSetup() {
 for (const id of ["allele", "peptide"]) $(id).addEventListener("input", reopenSetup);
 $("locus").addEventListener("change", reopenSetup);
 $("peptide").addEventListener("keydown", (e) => { if (e.key === "Enter") build(); });
-$("allele").addEventListener("keydown", (e) => { if (e.key === "Enter") { closeAc(); build(); } });
+// Enter on a highlighted row takes that allele; a second Enter builds.
+$("allele").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (ac.children.length === 0) suggest();
+    move(e.key === "ArrowDown" ? 1 : -1);
+  } else if (e.key === "Enter") {
+    const hit = ac.children[active]?.hit;
+    if (hit) { pick(hit); return; }
+    closeAc();
+    build();
+  } else if (e.key === "Escape" && ac.children.length > 0) {
+    e.preventDefault();
+    closeAc();
+  }
+});
 
 $("dl").addEventListener("click", () => {
   if (built === null) return;
@@ -809,6 +866,7 @@ function termReset() {
   weightsLine = null;
   $("fold-log").hidden = false;
 }
+const megabytes = (bytes) => Math.round(bytes / 1048576);
 const meter = (fraction, width = 24) => {
   const filled = Math.round(Math.min(Math.max(fraction, 0), 1) * width);
   return `[${"#".repeat(filled)}${".".repeat(width - filled)}] ${String(Math.round(fraction * 100)).padStart(3)}%`;
@@ -883,14 +941,20 @@ async function fold() {
       onStage: (line) => {
         foldSay(`${line}…`, "run");
         term(line);
+        // The weights can sit for a while with no bytes to report - connecting,
+        // then decoding - so a ticker runs under the meter until the fold starts.
+        if (line.startsWith("Fetching")) startTicker("loading weights");
+        if (line === "Folding") { stopTicker(); bar(0); }
       },
       onProgress: ({ completed, total, weights }) => {
         if (!(Number.isFinite(completed) && Number.isFinite(total) && total > 0)) return;
         bar(completed / total);
         // The weights download is one line that fills in place, not a hundred.
         if (weights) {
+          const size = `${megabytes(completed)} of ${megabytes(total)} MB`;
+          foldSay(`Loading AlphaFold 2 weights — ${size}…`, "run");
           weightsLine ??= term("");
-          weightsLine.textContent = `  weights ${meter(completed / total)}`;
+          weightsLine.textContent = `  weights ${meter(completed / total)}  ${size}`;
         }
       },
       onRecycle: (pass, index) => {
@@ -970,6 +1034,7 @@ async function fold() {
       term(`error: ${error?.message ?? String(error)}`, "bad");
     }
   } finally {
+    stopTicker();
     bar(null);
     barScale = 1;
     $("fold").disabled = false;

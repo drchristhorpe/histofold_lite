@@ -9,6 +9,9 @@
  * index at their real length so a lookup can say why, rather than 404.
  */
 
+// Orders names by the numbers in them, so 02:11 comes before 02:100.
+const byName = new Intl.Collator("en", { numeric: true });
+
 /** HLA-A*02:01, HLA-A*02:01:01:01, hla_a_02_01, A*02:01 -> hla_a_02_01 */
 export function slugify(query) {
   if (typeof query !== "string") throw new TypeError("the allele must be a string");
@@ -102,7 +105,9 @@ export function createAlleleIndex(payload) {
           if (hits.length >= limit * 3) break;
         }
       }
-      hits.sort((a, b) => (a.foldable === b.foldable ? 0 : a.foldable ? -1 : 1));
+      hits.sort((a, b) => (a.foldable === b.foldable
+        ? byName.compare(a.name, b.name)
+        : a.foldable ? -1 : 1));
       return hits.slice(0, limit);
     },
   };

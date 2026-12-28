@@ -35,6 +35,15 @@ export const AF2_MULTIMER_DEFAULTS = Object.freeze({
   tolerance: 0,
 });
 
+// LocalFold keeps the callback it was first given for as long as the download
+// lasts, which can be longer than the fold that asked: Stop abandons the wait,
+// not the download. So it is handed one forwarder, pointed at whichever fold is
+// waiting now, or at nothing.
+let weightsListener = null;
+const forwardWeights = ({ loadedBytes, totalBytes }) => {
+  weightsListener?.({ completed: loadedBytes, total: totalBytes, weights: true });
+};
+
 /** The LocalFold modules this needs, relative to this file. */
 const MODULES = Object.freeze({
   model: "../vendor/localfold/web/model.js",
@@ -125,7 +134,8 @@ function moduleUrl(which) {
  * @param {object} [input.settings] overrides on AF2_MULTIMER_DEFAULTS
  * @param {AbortSignal} [input.signal]
  * @param {(stage: string) => void} [input.onStage] a line for the reader
- * @param {(progress: {completed: number, total: number}) => void} [input.onProgress]
+ * @param {(progress: {completed: number, total: number, weights?: boolean}) => void} [input.onProgress]
+ *   recycle progress, or with `weights` set, bytes of the weights download
  * @param {(pass: object, index: number) => void} [input.onRecycle]
  * @returns {Promise<{recycles: object[], final: object, pdb: string, confidence: object}>}
  */
@@ -160,9 +170,8 @@ export async function foldAlignment({
   say("Fetching AlphaFold 2 multimer weights (~73 MB, once)");
   let model;
   try {
-    model = await loadModel("msa", (fraction) => {
-      onProgress?.({ completed: Math.round((fraction ?? 0) * 100), total: 100, weights: true });
-    }, signal, "multimer");
+    weightsListener = onProgress ?? null;
+    model = await loadModel("msa", forwardWeights, signal, "multimer");
   } catch (error) {
     if (signal?.aborted) throw error;
     // 🔴 LOCALFOLD'S OWN MESSAGE NAMES A TENSOR, WHICH IS NO USE TO A READER.
@@ -178,6 +187,8 @@ export async function foldAlignment({
       );
     }
     throw error;
+  } finally {
+    weightsListener = null;
   }
 
   const driver = webgl2

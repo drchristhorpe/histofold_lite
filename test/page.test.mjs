@@ -43,7 +43,12 @@ before(async () => {
 
   browser = await chromium.launch();
   page = await browser.newPage();
-  page.on("pageerror", (error) => { throw new Error(`page error: ${error.message}`); });
+  page.on("pageerror", (error) => {
+    // LocalFold prefetches every weight shard, and with the network blocked the
+    // ones nothing is awaiting yet reject unhandled. The page still reports it.
+    if (/^failed to load tensor .*Failed to fetch/.test(error.message)) return;
+    throw new Error(`page error: ${error.message}`);
+  });
 });
 
 after(async () => {
@@ -254,6 +259,88 @@ describe("the page", () => {
   });
 });
 
+describe("choosing an allele from the keyboard", () => {
+  const names = () => page.$$eval("#ac li", (lis) => lis.map((li) => li.textContent));
+  const highlighted = () => page.$$eval("#ac li[data-on]", (lis) => lis.map((li) => li.textContent));
+
+  test("arrows move through the suggestions and Enter takes one", async () => {
+    await load();
+    await page.fill("#allele", "02");
+    const offered = await names();
+    assert.deepEqual(await highlighted(), [], "nothing is highlighted until an arrow is pressed");
+
+    await page.press("#allele", "ArrowDown");
+    assert.deepEqual(await highlighted(), [offered[0]]);
+    await page.press("#allele", "ArrowDown");
+    assert.deepEqual(await highlighted(), [offered[1]]);
+    await page.press("#allele", "ArrowUp");
+    await page.press("#allele", "ArrowUp");
+    const lastOpen = await page.locator("#ac li:not([aria-disabled])").last().textContent();
+    assert.deepEqual(await highlighted(), [lastOpen], "it wraps, past the unresolved ones");
+    await page.press("#allele", "ArrowDown");
+    await page.press("#allele", "ArrowDown");
+
+    await page.press("#allele", "Enter");
+    assert.equal(`HLA-A*${await page.inputValue("#allele")}`, offered[1]);
+    assert.equal(await page.locator("#ac li").count(), 0, "the list closes");
+    assert.ok(await page.isHidden("#out"), "the first Enter only chooses");
+  });
+
+  test("lists every match, in number order", async () => {
+    await load();
+    await page.fill("#allele", "02");
+    const offered = await page.$$eval("#ac li:not([aria-disabled])", (lis) => lis.map((li) => li.textContent));
+    assert.ok(offered.length > 500, "the list is not cut short");
+    const numbers = offered.map((name) => Number(name.split(":")[1]));
+    assert.deepEqual(numbers, [...numbers].sort((a, b) => a - b));
+  });
+
+  test("typing more starts the new list from the top", async () => {
+    await load();
+    await page.fill("#allele", "02");
+    for (let i = 0; i < 20; i++) await page.press("#allele", "ArrowDown");
+    const scrolled = () => page.$eval("#ac", (ac) => ac.scrollTop);
+    assert.ok(await scrolled() > 0);
+    await page.press("#allele", "End");
+    await page.press("#allele", ":");
+    assert.equal(await scrolled(), 0);
+    assert.deepEqual(await highlighted(), []);
+  });
+
+  test("the chosen allele is the one built", async () => {
+    await load();
+    await page.fill("#peptide", "GILGFVFTL");
+    await page.fill("#allele", "02");
+    await page.press("#allele", "ArrowDown");
+    await page.press("#allele", "Enter");
+    const chosen = await page.inputValue("#allele");
+    await page.press("#allele", "Enter");
+    await page.waitForSelector("#out:not([hidden])");
+    assert.equal((await blocksOn(page))[0], await sequenceOf(`HLA-A*${chosen}`));
+  });
+
+  test("Escape closes the list and ArrowDown reopens it", async () => {
+    await load();
+    await page.fill("#allele", "02");
+    await page.press("#allele", "Escape");
+    assert.equal(await page.locator("#ac li").count(), 0);
+    assert.equal(await page.inputValue("#allele"), "02", "what was typed stays");
+    await page.press("#allele", "ArrowDown");
+    assert.equal((await highlighted()).length, 1);
+  });
+
+  test("arrows pass over unresolved alleles", async () => {
+    await load();
+    await page.fill("#allele", "01:10");
+    const open = await page.locator("#ac li:not([aria-disabled])").count();
+    assert.ok(open < await page.locator("#ac li").count(), "the case needs a greyed row");
+    for (let i = 0; i <= open; i++) {
+      await page.press("#allele", "ArrowDown");
+      assert.equal(await page.locator("#ac li[data-on][aria-disabled]").count(), 0);
+    }
+  });
+});
+
 describe("the fold wiring", () => {
   test("the bundled py2Dmol viewer loads from the submodule path", async () => {
     await load();
@@ -320,13 +407,44 @@ describe("the fold wiring", () => {
   });
 });
 
+describe("while the weights download", () => {
+  test("the page shows how much has arrived, and Stop puts it away", async () => {
+    await load();
+    // Held open rather than answered, so the page stays in the download.
+    await page.route(/huggingface\.co/, () => {});
+    try {
+      await page.fill("#allele", "02:01");
+      await page.fill("#peptide", "GILGFVFTL");
+      await page.click("#build");
+      await page.waitForSelector("#out:not([hidden])");
+      await page.click("#fold");
+
+      await page.waitForFunction(() => /weights \[/.test(document.getElementById("term").textContent));
+      assert.match(await page.textContent("#fold-text"), /Loading AlphaFold 2 weights — 0 of \d+ MB/);
+      assert.match(await page.textContent("#term"), /loading weights\s+0:0\d/);
+      assert.equal(await page.locator("#bar").getAttribute("hidden"), null);
+
+      await page.click("#stop");
+      await page.waitForSelector("#stop", { state: "hidden" });
+      assert.doesNotMatch(await page.textContent("#term"), /loading weights/, "the ticker goes");
+      assert.ok(await page.isHidden("#bar"));
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
+  });
+});
+
 describe("when the weights cannot be fetched", () => {
-  // This runner has no WebGPU adapter and no route to huggingface.co, which is
-  // exactly the shape of a reader who is offline. LocalFold's own message for
+  // With huggingface.co blocked, this is the shape of a reader who is offline. LocalFold's own message for
   // it names a tensor ("failed to load tensor stack_haiku_0001: Failed to
   // fetch"), which reads like a corrupt download rather than a missing network.
   test("the page says what actually went wrong, and in what size", async () => {
     await load();
+    // Weights an earlier test cached would be read without asking the network.
+    await page.evaluate(async () => {
+      for (const key of await caches.keys()) await caches.delete(key);
+    });
+    await page.route(/huggingface\.co/, (route) => route.abort());
     await page.fill("#allele", "HLA-A*02:01");
     await page.fill("#peptide", "FLPSDFFPS");
     await page.click("#build");
